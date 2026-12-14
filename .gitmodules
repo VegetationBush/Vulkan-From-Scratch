@@ -1,0 +1,3 @@
+[submodule "Vulkan-Tutorial"]
+	path = Vulkan-Tutorial
+	url = https://github.com/KhronosGroup/Vulkan-Tutorial
