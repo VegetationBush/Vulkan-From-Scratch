@@ -1,0 +1,34 @@
+cmake_minimum_required(VERSION 3.23)
+
+project(HelloTriangleApplication LANGUAGES CXX)
+
+find_package(Vulkan REQUIRED)
+find_package(glfw3 QUIET)
+
+if(NOT TARGET glfw AND NOT TARGET glfw3::glfw)
+    include(FetchContent)
+    FetchContent_Declare(
+        glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG 3.4
+        GIT_SHALLOW TRUE
+    )
+    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(glfw)
+endif()
+
+if(TARGET glfw)
+    set(GLFW_TARGET glfw)
+elseif(TARGET glfw3::glfw)
+    set(GLFW_TARGET glfw3::glfw)
+else()
+    message(FATAL_ERROR "GLFW was not found and no GLFW target was created")
+endif()
+
+add_executable(app src/HelloTriangleApplication.cpp)
+
+target_compile_features(app PRIVATE cxx_std_20)
+target_link_libraries(app PRIVATE Vulkan::Vulkan ${GLFW_TARGET})
