@@ -72,8 +72,7 @@ static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(
     return vk::False;
 }
 
-class HelloTriangleApplication
-{
+class HelloTriangleApplication {
 public:
     void run() {
         initWindow();
@@ -88,6 +87,7 @@ private:
     vk::raii::Context context;
     vk::raii::Instance instance = nullptr;
     vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
+    vk::raii::PhysicalDevice physicalDevice = nullptr;
 
     /*
         Instance extensions are optional features that extend the Vulkan API at
@@ -199,6 +199,73 @@ private:
     void initVulkan() {
         createInstance();
         setupDebugMessenger();
+        pickPhysicalDevice();
+    }
+
+    void pickPhysicalDevice() {
+        // returns a vec of all devices that support vulkan on the machine
+        auto physicalDevices = instance.enumeratePhysicalDevices();
+        
+        // no devices support vulkan, throw
+        if (physicalDevices.empty()) {
+            throw std::runtime_error("failed to find GPUs with Vulkan support!");
+        }
+
+        const std::vector<const char*> requiredDeviceExtension = {vk::KHRSwapchainExtensionName};
+        for (const auto &checkPhysicalDevice : physicalDevices) {
+            const auto checkDeviceProperties = checkPhysicalDevice.getProperties();
+            const auto checkDeviceFeatures = checkPhysicalDevice.getFeatures();
+            const auto queueFamilies = checkPhysicalDevice.getQueueFamilyProperties();
+            const auto availableDeviceExtensions = checkPhysicalDevice.enumerateDeviceExtensionProperties();
+            const auto features = checkPhysicalDevice.template getFeatures2<
+                vk::PhysicalDeviceFeatures2,
+                vk::PhysicalDeviceVulkan11Features,
+                vk::PhysicalDeviceVulkan13Features,
+                vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
+            >();
+
+            const bool hasGeoShader = checkDeviceFeatures.geometryShader;
+            const bool isVulkan13Plus = checkDeviceProperties.apiVersion >= vk::ApiVersion13;
+            const bool hasGraphicsQueueFamily = std::ranges::any_of(
+                queueFamilies,
+                [](auto const &qfp) {
+                    return !!(qfp.queueFlags & vk::QueueFlagBits::eGraphics);
+                }
+            );
+            const bool supportsRequiredExtensions = std::ranges::all_of(
+                requiredDeviceExtension,
+                [&availableDeviceExtensions](auto const &requiredDeviceExtension) {
+                    return std::ranges::any_of(
+                        availableDeviceExtensions,
+                        [requiredDeviceExtension](auto const &availableDeviceExtension) {
+                            return strcmp(availableDeviceExtension.extensionName, requiredDeviceExtension) == 0;
+                        }
+                    );
+                }
+            );
+
+            if (
+                /*
+                   The device must:
+                    - support geometry shaders
+                    - support a version later or equal to Vulkan 1.3
+                    - have a queue family that supports graphics commands
+                    - support all the requires extensions specified in `requiredDeviceExtension`
+                */
+                hasGeoShader && isVulkan13Plus && hasGraphicsQueueFamily && supportsRequiredExtensions
+            ) {
+                physicalDevice = checkPhysicalDevice;
+
+                // the favored device is a discrete GPU; break if one is found
+                if (checkDeviceProperties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
+                    break;
+                }
+            }
+        }
+
+        if (physicalDevice == nullptr) {
+            throw std::runtime_error("failed to find a suitable GPU with required features!");
+        }
     }
 
     void setupDebugMessenger() {
@@ -217,12 +284,13 @@ private:
             vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation
         );
 
-
-        vk::DebugUtilsMessengerCreateInfoEXT debugUtilsMessengerCreateInfoEXT{
+        vk::DebugUtilsMessengerCreateInfoEXT createInfo{
             .messageSeverity = severityFlags,
             .messageType = messageTypeFlags,
             .pfnUserCallback = &debugCallback
         };
+
+        debugMessenger = vk::raii::DebugUtilsMessengerEXT(instance, createInfo);
     }
 
     void mainLoop() {
