@@ -1,4 +1,5 @@
 #define VULKAN_HPP_NO_STRUCT_CONSTRUCTORS
+#define VK_USE_PLATFORM_WIN32_KHR
 
 #if defined(__INTELLISENSE__) || !defined(USE_CPP20_MODULES)
 #include <vulkan/vulkan_raii.hpp>
@@ -13,6 +14,9 @@ import vulkan_hpp;
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+
+#define GLFW_EXPOSE_NATIVE_WIN32 // tells GLFW's native header to expose its Win32-specific API
+#include <GLFW/glfw3native.h>
 
 #ifdef NDEBUG
     constexpr bool enableValidationLayers = false;
@@ -90,6 +94,8 @@ private:
     vk::raii::PhysicalDevice physicalDevice = nullptr;
     vk::raii::Device device = nullptr;
     vk::raii::Queue graphicsQueue = nullptr;
+    vk::raii::SurfaceKHR surface = nullptr;
+    vk::raii::Queue queue = nullptr;
 
     /*
         Instance extensions are optional features that extend the Vulkan API at
@@ -201,8 +207,36 @@ private:
     void initVulkan() {
         createInstance();
         setupDebugMessenger();
+        createSurface();
         pickPhysicalDevice();
         createLogicalDevice();
+    }
+
+    void createSurface() {
+        VkSurfaceKHR rawSurface;
+
+        /*
+            Vulkan-Hpp has to bridge two different designs: Vulkan's C API and
+            C++ RAII ownership.
+
+            GLFW creates a surface using Vulkan's C API, which outputs a raw
+            VkSurfaceKHR. Vulkan-Hpp's RAII wrapper needs to adopt that handle
+            and know which instance to use when destroying it.
+
+            This is why we first construct `rawSurface`, then pass it into the
+            RAII wrapper so it takes ownership of `rawSurface`, of which it
+            handles resources using RAII.
+
+            From the tutorial itself:
+            "However, as you see in the above, GLFW only deals with the Vulkan
+            C API. The VkSurfaceKHR object is a C API object. Thankfully, it
+            can natively be promoted to the C++ wrapper, and that’s what we do
+            here."
+        */
+        if (glfwCreateWindowSurface(*instance, window, nullptr, &rawSurface) != 0) {
+            throw std::runtime_error("failed to create window surface!");
+        }
+        surface = vk::raii::SurfaceKHR(instance, rawSurface);
     }
 
     void createLogicalDevice() {
@@ -225,6 +259,22 @@ private:
             .queueCount = 1,
             .pQueuePriorities = &queuePriority,
         };
+
+        // get the first index into queueFamilyProperties which supports both graphics and present
+        uint32_t queueIndex = ~0;
+        for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size(); qfpIndex++) {
+            if (
+                (queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics)
+                && physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)
+            ) {
+                // found a queue family that supports both graphics and present
+                queueIndex = qfpIndex;
+                break;
+            }
+        }
+        if (queueIndex == ~0) {
+            throw std::runtime_error("Could not find a queue for graphics and present -> terminating");
+        }
 
         // Create a chain of feature structures
         vk::StructureChain<
@@ -251,6 +301,7 @@ private:
         device = vk::raii::Device(physicalDevice, createInfo);
 
         graphicsQueue = vk::raii::Queue(device, graphicsIndex, 0);
+        queue = vk::raii::Queue(device, queueIndex, 0);
     }
 
     void pickPhysicalDevice() {
@@ -268,21 +319,32 @@ private:
             const auto checkDeviceFeatures = checkPhysicalDevice.getFeatures();
             const auto queueFamilies = checkPhysicalDevice.getQueueFamilyProperties();
             const auto availableDeviceExtensions = checkPhysicalDevice.enumerateDeviceExtensionProperties();
+            
             const auto features = checkPhysicalDevice.template getFeatures2<
                 vk::PhysicalDeviceFeatures2,
                 vk::PhysicalDeviceVulkan11Features,
                 vk::PhysicalDeviceVulkan13Features,
                 vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
             >();
+            bool supportsRequiredFeatures =
+                features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
+                features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
+                features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
 
             const bool hasGeoShader = checkDeviceFeatures.geometryShader;
             const bool isVulkan13Plus = checkDeviceProperties.apiVersion >= vk::ApiVersion13;
-            const bool hasGraphicsQueueFamily = std::ranges::any_of(
-                queueFamilies,
-                [](auto const &qfp) {
-                    return !!(qfp.queueFlags & vk::QueueFlagBits::eGraphics);
+            
+            bool hasGraphicsAndPresentQueueFamily = false;
+            for (uint32_t qfpIndex = 0; qfpIndex < queueFamilies.size(); ++qfpIndex) {
+                auto const& qfp = queueFamilies[qfpIndex];
+
+                if ((qfp.queueFlags & vk::QueueFlagBits::eGraphics)
+                    && checkPhysicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
+                    hasGraphicsAndPresentQueueFamily = true;
+                    break;
                 }
-            );
+            }
+
             const bool supportsRequiredExtensions = std::ranges::all_of(
                 requiredDeviceExtension,
                 [&availableDeviceExtensions](auto const &requiredDeviceExtension) {
@@ -299,11 +361,16 @@ private:
                 /*
                    The device must:
                     - support geometry shaders
+                    - support required features
                     - support a version later or equal to Vulkan 1.3
-                    - have a queue family that supports graphics commands
+                    - have a queue family that supports graphics and present commands
                     - support all the requires extensions specified in `requiredDeviceExtension`
                 */
-                hasGeoShader && isVulkan13Plus && hasGraphicsQueueFamily && supportsRequiredExtensions
+                hasGeoShader
+                && supportsRequiredFeatures
+                && isVulkan13Plus
+                && hasGraphicsAndPresentQueueFamily
+                && supportsRequiredExtensions
             ) {
                 physicalDevice = checkPhysicalDevice;
 
