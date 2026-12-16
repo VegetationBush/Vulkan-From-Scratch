@@ -2,15 +2,10 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 
 #if defined(__INTELLISENSE__) || !defined(USE_CPP20_MODULES)
-#include <vulkan/vulkan_raii.hpp>
+    #include <vulkan/vulkan_raii.hpp>
 #else
-import vulkan_hpp;
+    import vulkan_hpp;
 #endif
-
-#include <iostream>
-#include <stdexcept>
-#include <cstdlib>
-#include "gflw_guard.hpp"
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
@@ -18,11 +13,22 @@ import vulkan_hpp;
 #define GLFW_EXPOSE_NATIVE_WIN32 // tells GLFW's native header to expose its Win32-specific API
 #include <GLFW/glfw3native.h>
 
+#include <iostream>
+#include <stdexcept>
+#include <cstdlib>
+#include "gflw_guard.hpp"
+
+#include <cstdint> // Necessary for uint32_t
+#include <limits> // Necessary for std::numeric_limits
+#include <algorithm> // Necessary for std::clamp
+
 #ifdef NDEBUG
     constexpr bool enableValidationLayers = false;
 #else
     constexpr bool enableValidationLayers = true;
 #endif
+
+#undef max // something is defining max as a macro; undefine the macro
 
 /*
     vk::DebugUtilsMessageSeverityFlagBitsEXT::eVerbose:
@@ -76,6 +82,9 @@ static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(
     return vk::False;
 }
 
+// the device should have a swapchain extension to be capable of presenting images directly to the screen
+static const std::vector<const char*> requiredDeviceExtension = {vk::KHRSwapchainExtensionName};
+
 class HelloTriangleApplication {
 public:
     void run() {
@@ -96,6 +105,11 @@ private:
     vk::raii::Queue graphicsQueue = nullptr;
     vk::raii::SurfaceKHR surface = nullptr;
     vk::raii::Queue queue = nullptr;
+
+    vk::raii::SwapchainKHR swapChain = nullptr;
+    std::vector<vk::Image> swapChainImages;
+    vk::SurfaceFormatKHR swapChainSurfaceFormat;
+    vk::Extent2D swapChainExtent;
 
     /*
         Instance extensions are optional features that extend the Vulkan API at
@@ -159,8 +173,7 @@ private:
                     );
                 }
             );
-        if (unsupportedPropertyIt != requiredExtensions.end())
-        {
+        if (unsupportedPropertyIt != requiredExtensions.end()) {
             throw std::runtime_error("Required extension not supported: " + std::string(*unsupportedPropertyIt));
         }
 
@@ -170,8 +183,7 @@ private:
 
         // Get the required layers
         std::vector<char const*> requiredLayers;
-        if (enableValidationLayers)
-        {
+        if (enableValidationLayers) {
             requiredLayers.assign(validationLayers.begin(), validationLayers.end());
         }
 
@@ -202,14 +214,6 @@ private:
         };
 
         instance = vk::raii::Instance(context, createInfo);
-    }
-
-    void initVulkan() {
-        createInstance();
-        setupDebugMessenger();
-        createSurface();
-        pickPhysicalDevice();
-        createLogicalDevice();
     }
 
     void createSurface() {
@@ -289,8 +293,6 @@ private:
             {.extendedDynamicState = true}     // Enable extended dynamic state from the extension
         };
 
-        std::vector<const char*> requiredDeviceExtension{vk::KHRSwapchainExtensionName};
-
         const vk::DeviceCreateInfo createInfo{
             .pNext = &featureChain.get<vk::PhysicalDeviceFeatures2>(),
             .queueCreateInfoCount = 1,
@@ -304,6 +306,176 @@ private:
         queue = vk::raii::Queue(device, queueIndex, 0);
     }
 
+    /*
+    */
+    vk::Extent2D chooseSwapExtent(vk::SurfaceCapabilitiesKHR const &capabilities) {
+        /*
+            currentExtent is only set to the special "undefined" value described above
+            when the window manager lets us choose the extent ourselves; any other value
+            means the surface already dictates a fixed extent that we must use as-is.
+
+            currentExtent is the current width and height of the surface, or the special
+            value (0xFFFFFFFF, 0xFFFFFFFF) indicating that the surface size will be
+            determined by the extent of a swapchain targeting the surface.
+        */ 
+        if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max())
+        {
+            return capabilities.currentExtent;
+        }
+        int width, height;
+        glfwGetFramebufferSize(window, &width, &height);
+
+        return {
+            std::clamp<uint32_t>(width, capabilities.minImageExtent.width, capabilities.maxImageExtent.width),
+            std::clamp<uint32_t>(height, capabilities.minImageExtent.height, capabilities.maxImageExtent.height)
+        };
+    }
+
+    /*
+        Attempt to choose the best swap present mode available. Ranked:
+        1. Mailbox (Triple Buffering)
+        2. FIFO (Regular VSync)
+    */
+    vk::PresentModeKHR chooseSwapPresentMode(std::vector<vk::PresentModeKHR> const &availablePresentModes) {
+        // Vulkan specifically says that fifo is guranteed; no reason why checking it was in the tutorial
+        assert(
+            std::ranges::any_of(
+                availablePresentModes,
+                [](auto presentMode) {
+                    return presentMode == vk::PresentModeKHR::eFifo;
+                }
+            )
+        );
+        const auto hasMailbox = std::ranges::any_of(
+            availablePresentModes,
+            [](const vk::PresentModeKHR value) {
+                return vk::PresentModeKHR::eMailbox == value;
+            }
+        );
+        return
+            hasMailbox
+            ? vk::PresentModeKHR::eMailbox
+            : vk::PresentModeKHR::eFifo;
+    }
+
+    /*
+        Attempts to choose the swapchain format that supports non linear eB8G8R8A8Srgb.
+        Else defaults to a random item in the available formats.
+    */
+    vk::SurfaceFormatKHR chooseSwapSurfaceFormat(std::vector<vk::SurfaceFormatKHR> const &availableFormats) {
+        assert(!availableFormats.empty());
+
+        const auto formatIt = std::ranges::find_if(
+            availableFormats,
+            [](const auto &format) {
+                return format.format == vk::Format::eB8G8R8A8Srgb && format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear;
+            }
+        );
+
+        /*
+            If `formatIt` is a valid index in the vector, return it.
+            Else, return the first format in the vector as a default.
+        */
+        return formatIt != availableFormats.end() ? *formatIt : availableFormats[0];
+    }
+
+    uint32_t chooseSwapMinImageCount(vk::SurfaceCapabilitiesKHR const &surfaceCapabilities) {
+        auto minImageCount = std::max(3u, surfaceCapabilities.minImageCount);
+        if ((0 < surfaceCapabilities.maxImageCount) && (surfaceCapabilities.maxImageCount < minImageCount)) {
+            minImageCount = surfaceCapabilities.maxImageCount;
+        }
+        return minImageCount;
+    }
+
+    void createSwapChain() {
+        vk::SurfaceCapabilitiesKHR surfaceCapabilities = physicalDevice.getSurfaceCapabilitiesKHR(*surface);
+        swapChainExtent = chooseSwapExtent(surfaceCapabilities);
+        uint32_t minImageCount = chooseSwapMinImageCount(surfaceCapabilities);
+
+        std::vector<vk::SurfaceFormatKHR> availableFormats = physicalDevice.getSurfaceFormatsKHR(*surface);
+        swapChainSurfaceFormat = chooseSwapSurfaceFormat(availableFormats);
+
+        std::vector<vk::PresentModeKHR> availablePresentModes = physicalDevice.getSurfacePresentModesKHR(*surface);
+
+        vk::SwapchainCreateInfoKHR swapChainCreateInfo{
+            .surface          = *surface,
+            .minImageCount    = minImageCount,
+            .imageFormat      = swapChainSurfaceFormat.format,
+            .imageColorSpace  = swapChainSurfaceFormat.colorSpace,
+            .imageExtent      = swapChainExtent,
+            .imageArrayLayers = 1,
+            .imageUsage       = vk::ImageUsageFlagBits::eColorAttachment,
+            .imageSharingMode = vk::SharingMode::eExclusive,
+            .preTransform     = surfaceCapabilities.currentTransform,
+            .compositeAlpha   = vk::CompositeAlphaFlagBitsKHR::eOpaque,
+            .presentMode      = chooseSwapPresentMode(availablePresentModes),
+            .clipped          = true
+        };
+
+        swapChain = vk::raii::SwapchainKHR(device, swapChainCreateInfo);
+        swapChainImages = swapChain.getImages();
+    }
+
+    /*
+        Returns true if the device:
+        - supports geometry shaders
+        - supports required features
+        - supports a version later or equal to Vulkan 1.3
+        - has a queue family that supports graphics and present commands
+        - supports all the requires extensions specified in `requiredDeviceExtension`
+    */
+    bool isDeviceSuitable(const vk::raii::PhysicalDevice &checkPhysicalDevice) {
+        const auto checkDeviceProperties = checkPhysicalDevice.getProperties();
+        const auto checkDeviceFeatures = checkPhysicalDevice.getFeatures();
+        const auto queueFamilies = checkPhysicalDevice.getQueueFamilyProperties();
+        const auto availableDeviceExtensions = checkPhysicalDevice.enumerateDeviceExtensionProperties();
+
+        const auto features = checkPhysicalDevice.template getFeatures2<
+            vk::PhysicalDeviceFeatures2,
+            vk::PhysicalDeviceVulkan11Features,
+            vk::PhysicalDeviceVulkan13Features,
+            vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
+        >();
+        bool supportsRequiredFeatures =
+            features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
+            features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
+            features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
+
+        const bool hasGeoShader = checkDeviceFeatures.geometryShader;
+        const bool isVulkan13Plus = checkDeviceProperties.apiVersion >= vk::ApiVersion13;
+        
+        bool hasGraphicsAndPresentQueueFamily = false;
+        for (uint32_t qfpIndex = 0; qfpIndex < queueFamilies.size(); ++qfpIndex) {
+            auto const& qfp = queueFamilies[qfpIndex];
+
+            if ((qfp.queueFlags & vk::QueueFlagBits::eGraphics)
+                && checkPhysicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
+                hasGraphicsAndPresentQueueFamily = true;
+                break;
+            }
+        }
+
+        const bool supportsRequiredExtensions = std::ranges::all_of(
+            requiredDeviceExtension,
+            [&availableDeviceExtensions](auto const &requiredDeviceExtension) {
+                return std::ranges::any_of(
+                    availableDeviceExtensions,
+                    [requiredDeviceExtension](auto const &availableDeviceExtension) {
+                        return strcmp(availableDeviceExtension.extensionName, requiredDeviceExtension) == 0;
+                    }
+                );
+            }
+        );
+
+        return (
+            hasGeoShader
+            && supportsRequiredFeatures
+            && isVulkan13Plus
+            && hasGraphicsAndPresentQueueFamily
+            && supportsRequiredExtensions
+        );
+    }
+
     void pickPhysicalDevice() {
         // returns a vec of all devices that support vulkan on the machine
         auto physicalDevices = instance.enumeratePhysicalDevices();
@@ -313,69 +485,12 @@ private:
             throw std::runtime_error("failed to find GPUs with Vulkan support!");
         }
 
-        const std::vector<const char*> requiredDeviceExtension = {vk::KHRSwapchainExtensionName};
         for (const auto &checkPhysicalDevice : physicalDevices) {
-            const auto checkDeviceProperties = checkPhysicalDevice.getProperties();
-            const auto checkDeviceFeatures = checkPhysicalDevice.getFeatures();
-            const auto queueFamilies = checkPhysicalDevice.getQueueFamilyProperties();
-            const auto availableDeviceExtensions = checkPhysicalDevice.enumerateDeviceExtensionProperties();
-            
-            const auto features = checkPhysicalDevice.template getFeatures2<
-                vk::PhysicalDeviceFeatures2,
-                vk::PhysicalDeviceVulkan11Features,
-                vk::PhysicalDeviceVulkan13Features,
-                vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
-            >();
-            bool supportsRequiredFeatures =
-                features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
-                features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
-                features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState;
-
-            const bool hasGeoShader = checkDeviceFeatures.geometryShader;
-            const bool isVulkan13Plus = checkDeviceProperties.apiVersion >= vk::ApiVersion13;
-            
-            bool hasGraphicsAndPresentQueueFamily = false;
-            for (uint32_t qfpIndex = 0; qfpIndex < queueFamilies.size(); ++qfpIndex) {
-                auto const& qfp = queueFamilies[qfpIndex];
-
-                if ((qfp.queueFlags & vk::QueueFlagBits::eGraphics)
-                    && checkPhysicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
-                    hasGraphicsAndPresentQueueFamily = true;
-                    break;
-                }
-            }
-
-            const bool supportsRequiredExtensions = std::ranges::all_of(
-                requiredDeviceExtension,
-                [&availableDeviceExtensions](auto const &requiredDeviceExtension) {
-                    return std::ranges::any_of(
-                        availableDeviceExtensions,
-                        [requiredDeviceExtension](auto const &availableDeviceExtension) {
-                            return strcmp(availableDeviceExtension.extensionName, requiredDeviceExtension) == 0;
-                        }
-                    );
-                }
-            );
-
-            if (
-                /*
-                   The device must:
-                    - support geometry shaders
-                    - support required features
-                    - support a version later or equal to Vulkan 1.3
-                    - have a queue family that supports graphics and present commands
-                    - support all the requires extensions specified in `requiredDeviceExtension`
-                */
-                hasGeoShader
-                && supportsRequiredFeatures
-                && isVulkan13Plus
-                && hasGraphicsAndPresentQueueFamily
-                && supportsRequiredExtensions
-            ) {
+            if (isDeviceSuitable(checkPhysicalDevice)) {
                 physicalDevice = checkPhysicalDevice;
 
                 // the favored device is a discrete GPU; break if one is found
-                if (checkDeviceProperties.deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
+                if (checkPhysicalDevice.getProperties().deviceType == vk::PhysicalDeviceType::eDiscreteGpu) {
                     break;
                 }
             }
@@ -434,6 +549,15 @@ private:
         constexpr uint32_t HEIGHT = 600;
 
         window = glfwCreateWindow(WIDTH, HEIGHT, "Vulkan", nullptr, nullptr);
+    }
+    
+    void initVulkan() {
+        createInstance();
+        setupDebugMessenger();
+        createSurface();
+        pickPhysicalDevice();
+        createLogicalDevice();
+        createSwapChain();
     }
 };
 
