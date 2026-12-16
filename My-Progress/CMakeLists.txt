@@ -32,3 +32,17 @@ add_executable(app src/HelloTriangleApplication.cpp)
 
 target_compile_features(app PRIVATE cxx_std_20)
 target_link_libraries(app PRIVATE Vulkan::Vulkan ${GLFW_TARGET})
+
+# Optionally disable optimization in Debug builds (faster testing!)
+option(DEBUG_OPTIMIZATIONS "Enable optimizations in Debug builds" OFF)
+if(MSVC)
+    target_compile_options(app PRIVATE
+        $<$<CONFIG:Debug>:$<$<BOOL:${DEBUG_OPTIMIZATIONS}>:/O2>>
+        $<$<CONFIG:Debug>:$<$<NOT:$<BOOL:${DEBUG_OPTIMIZATIONS}>>:/Od>>
+    )
+else()
+    target_compile_options(app PRIVATE
+        $<$<CONFIG:Debug>:$<$<BOOL:${DEBUG_OPTIMIZATIONS}>:-O2>>
+        $<$<CONFIG:Debug>:$<$<NOT:$<BOOL:${DEBUG_OPTIMIZATIONS}>>:-O0>>
+    )
+endif()
