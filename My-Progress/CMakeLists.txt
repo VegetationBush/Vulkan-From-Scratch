@@ -33,6 +33,38 @@ add_executable(app src/HelloTriangleApplication.cpp)
 target_compile_features(app PRIVATE cxx_std_20)
 target_link_libraries(app PRIVATE Vulkan::Vulkan ${GLFW_TARGET})
 
+# Slang shader compilation
+find_program(SLANGC_EXECUTABLE
+    NAMES slangc
+    PATHS "C:/VulkanSDK/1.4.363.1/Bin"
+    REQUIRED
+)
+
+set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shader.slang")
+set(SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+set(SHADER_OUTPUT "${SHADER_OUTPUT_DIR}/shader.spv")
+
+add_custom_command(
+    OUTPUT "${SHADER_OUTPUT}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory
+            "${SHADER_OUTPUT_DIR}"
+    COMMAND "${SLANGC_EXECUTABLE}"
+            "${SHADER_SOURCE}"
+            -target spirv
+            -profile spirv_1_4
+            -emit-spirv-directly
+            -fvk-use-entrypoint-name
+            -entry vertMain
+            -entry fragMain
+            -o "${SHADER_OUTPUT}"
+    DEPENDS "${SHADER_SOURCE}"
+    VERBATIM
+    COMMENT "Compiling Slang shaders"
+)
+
+add_custom_target(compile_shaders DEPENDS "${SHADER_OUTPUT}")
+add_dependencies(app compile_shaders)
+
 # Optionally disable optimization in Debug builds (faster testing!)
 option(DEBUG_OPTIMIZATIONS "Enable optimizations in Debug builds" OFF)
 if(MSVC)

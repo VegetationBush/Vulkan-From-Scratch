@@ -15,7 +15,9 @@ import vulkan_hpp;
 #include <GLFW/glfw3native.h>
 
 #include "gflw_guard.hpp"
+
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 
@@ -89,6 +91,14 @@ static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(
 static const std::vector<const char *> requiredDeviceExtension = {
     vk::KHRSwapchainExtensionName
 };
+
+static std::vector<char> readFile(const std::string &filename) {
+    std::ifstream file(filename, std::ios::ate | std::ios::binary);
+
+    if (!file.is_open()) {
+        throw std::runtime_error("failed to open file!");
+    }
+}
 
 class HelloTriangleApplication {
   public:
@@ -626,8 +636,30 @@ class HelloTriangleApplication {
         }
     }
 
+    [[nodiscard]] vk::raii::ShaderModule
+    createShaderModule(const std::vector<char> &code) const {
+        vk::ShaderModuleCreateInfo createInfo{
+            .codeSize = code.size() * sizeof(char),
+            .pCode = reinterpret_cast<const uint32_t *>(code.data())
+        };
+        vk::raii::ShaderModule shaderModule{device, createInfo};
+        return shaderModule;
+    }
     void createGraphicsPipeline() {
-        
+        const auto shaderCode = readFile("./slang.spv");
+        vk::raii::ShaderModule shaderModule = createShaderModule(shaderCode);
+
+        vk::PipelineShaderStageCreateInfo vertShaderStageInfo{
+            .stage = vk::ShaderStageFlagBits::eVertex,
+            .module = shaderModule,
+            .pName = "vertMain" // name of the vertex shader in shader.slang
+        };
+        vk::PipelineShaderStageCreateInfo fragShaderStageInfo{
+            .stage = vk::ShaderStageFlagBits::eFragment,
+            .module = shaderModule,
+            .pName = "fragMain" // name of the fragment shader in shader.slang
+        };
+        vk::PipelineShaderStageCreateInfo shaderStages[] = {vertShaderStageInfo, fragShaderStageInfo};
     }
 
     void cleanup() {}
