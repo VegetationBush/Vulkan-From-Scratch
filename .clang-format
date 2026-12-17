@@ -1,0 +1,3 @@
+BreakAfterOpenBracketFunction: true
+BreakBeforeCloseBracketFunction: true
+BreakBeforeCloseBracketBracedList: true
