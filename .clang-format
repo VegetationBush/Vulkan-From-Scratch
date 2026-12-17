@@ -1,3 +1,4 @@
 BreakAfterOpenBracketFunction: true
 BreakBeforeCloseBracketFunction: true
 BreakBeforeCloseBracketBracedList: true
+IndentWidth: 4

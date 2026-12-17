@@ -74,14 +74,14 @@ static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(
     vk::DebugUtilsMessageTypeFlagsEXT type,
     const vk::DebugUtilsMessengerCallbackDataEXT *pCallbackData, void *pUserData
 ) {
-  if ( // only run if it's a warning or error
-      severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning ||
-      severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eError) {
-    std::cerr << "validation layer: type " << to_string(type)
-              << " msg: " << pCallbackData->pMessage << std::endl;
-  }
+    if ( // only run if it's a warning or error
+        severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning ||
+        severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eError) {
+        std::cerr << "validation layer: type " << to_string(type)
+                  << " msg: " << pCallbackData->pMessage << std::endl;
+    }
 
-  return vk::False;
+    return vk::False;
 }
 
 // the device should have a swapchain extension to be capable of presenting
@@ -91,117 +91,124 @@ static const std::vector<const char *> requiredDeviceExtension = {
 };
 
 class HelloTriangleApplication {
-public:
-  void run() {
-    initWindow();
-    initVulkan();
-    mainLoop();
-    cleanup();
-  }
+  public:
+    void run() {
+        initWindow();
+        initVulkan();
+        mainLoop();
+        cleanup();
+    }
 
-private:
-  GlfwGuard glfwGuard;
-  GLFWwindow *window = nullptr;
-  vk::raii::Context context;
-  vk::raii::Instance instance = nullptr;
-  vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
-  vk::raii::PhysicalDevice physicalDevice = nullptr;
-  vk::raii::Device device = nullptr;
-  vk::raii::Queue graphicsQueue = nullptr;
-  vk::raii::SurfaceKHR surface = nullptr;
-  vk::raii::Queue queue = nullptr;
+  private:
+    GlfwGuard glfwGuard;
+    GLFWwindow *window = nullptr;
+    vk::raii::Context context;
+    vk::raii::Instance instance = nullptr;
+    vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
+    vk::raii::PhysicalDevice physicalDevice = nullptr;
+    vk::raii::Device device = nullptr;
+    vk::raii::Queue graphicsQueue = nullptr;
+    vk::raii::SurfaceKHR surface = nullptr;
+    vk::raii::Queue queue = nullptr;
 
-  vk::raii::SwapchainKHR swapChain = nullptr;
-  std::vector<vk::Image> swapChainImages;
-  vk::SurfaceFormatKHR swapChainSurfaceFormat;
-  vk::Extent2D swapChainExtent;
-  std::vector<vk::raii::ImageView> swapChainImageViews;
-
-  /*
-      Instance extensions are optional features that extend the Vulkan API at
-      the instance level. Essentially, they let you enable functionality in
-      various places.
-  */
-  std::vector<const char *> getRequiredInstanceExtensions() {
-    uint32_t glfwExtensionCount = 0;
-    auto glfwExtensions =
-        glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
+    vk::raii::SwapchainKHR swapChain = nullptr;
+    std::vector<vk::Image> swapChainImages;
+    vk::SurfaceFormatKHR swapChainSurfaceFormat;
+    vk::Extent2D swapChainExtent;
+    std::vector<vk::raii::ImageView> swapChainImageViews;
 
     /*
-        Range Constructor
-        Constructs a vector from a range of iterators [first, last).
-
-        std::vector<int> v(arr, arr + n);
-
-        Explanation:
-        GlfwExtensions is a `const char**` ("array" of `const char*`), pointing
-       to the first element (e.g., memory location 0).
-
-        The array ends at memory location `glfwExtensions + glfwExtensionCount`
-        (e.g., 0 + glfwExtensionCount).
+        Instance extensions are optional features that extend the Vulkan API at
+        the instance level. Essentially, they let you enable functionality in
+        various places.
     */
-    std::vector extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
+    std::vector<const char *> getRequiredInstanceExtensions() {
+        uint32_t glfwExtensionCount = 0;
+        auto glfwExtensions =
+            glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
 
-    if (enableValidationLayers) {
-      /*
-          "push_back" appends to the end of the array
-          vk::EXTDebugUtilsExtensionName is just a macro that expands to
-          "VK_EXT_debug_utils", preventing spelling errors
-      */
-      extensions.push_back(vk::EXTDebugUtilsExtensionName);
-    }
+        /*
+            Range Constructor
+            Constructs a vector from a range of iterators [first, last).
 
-    return extensions;
-  }
+            std::vector<int> v(arr, arr + n);
 
-  void createInstance() {
-    constexpr vk::ApplicationInfo appInfo{.pApplicationName = "Hello Triangle",
-                                          .applicationVersion =
-                                              VK_MAKE_VERSION(1, 0, 0),
-                                          .pEngineName = "No Engine",
-                                          .engineVersion =
-                                              VK_MAKE_VERSION(1, 0, 0),
-                                          .apiVersion = vk::ApiVersion14};
+            Explanation:
+            GlfwExtensions is a `const char**` ("array" of `const char*`),
+           pointing to the first element (e.g., memory location 0).
 
-    // Get the required extensions.
-    auto requiredExtensions = getRequiredInstanceExtensions();
+            The array ends at memory location `glfwExtensions +
+           glfwExtensionCount` (e.g., 0 + glfwExtensionCount).
+        */
+        std::vector extensions(
+            glfwExtensions, glfwExtensions + glfwExtensionCount
+        );
 
-    // Check if the required extensions are supported by the Vulkan
-    // implementation.
-    auto extensionProperties = context.enumerateInstanceExtensionProperties();
-    auto unsupportedPropertyIt = std::ranges::find_if(
-        requiredExtensions,
-        [&extensionProperties](auto const &requiredExtension) {
-          return std::ranges::none_of(
-              extensionProperties,
-              [requiredExtension](auto const &extensionProperty) {
-                return strcmp(
-                           extensionProperty.extensionName, requiredExtension
-                       ) == 0;
-              }
-          );
+        if (enableValidationLayers) {
+            /*
+                "push_back" appends to the end of the array
+                vk::EXTDebugUtilsExtensionName is just a macro that expands to
+                "VK_EXT_debug_utils", preventing spelling errors
+            */
+            extensions.push_back(vk::EXTDebugUtilsExtensionName);
         }
-    );
-    if (unsupportedPropertyIt != requiredExtensions.end()) {
-      throw std::runtime_error(
-          "Required extension not supported: " +
-          std::string(*unsupportedPropertyIt)
-      );
+
+        return extensions;
     }
 
-    const std::vector<char const *> validationLayers = {
-        "VK_LAYER_KHRONOS_validation"
-    };
+    void createInstance() {
+        constexpr vk::ApplicationInfo appInfo{
+            .pApplicationName = "Hello Triangle",
+            .applicationVersion = VK_MAKE_VERSION(1, 0, 0),
+            .pEngineName = "No Engine",
+            .engineVersion = VK_MAKE_VERSION(1, 0, 0),
+            .apiVersion = vk::ApiVersion14
+        };
 
-    // Get the required layers
-    std::vector<char const *> requiredLayers;
-    if (enableValidationLayers) {
-      requiredLayers.assign(validationLayers.begin(), validationLayers.end());
-    }
+        // Get the required extensions.
+        auto requiredExtensions = getRequiredInstanceExtensions();
 
-    // Check if the required layers are supported by the Vulkan implementation.
-    auto layerProperties = context.enumerateInstanceLayerProperties();
-    auto unsupportedLayerIt = std::ranges::find_if( // returns any required
+        // Check if the required extensions are supported by the Vulkan
+        // implementation.
+        auto extensionProperties =
+            context.enumerateInstanceExtensionProperties();
+        auto unsupportedPropertyIt = std::ranges::find_if(
+            requiredExtensions,
+            [&extensionProperties](auto const &requiredExtension) {
+                return std::ranges::none_of(
+                    extensionProperties,
+                    [requiredExtension](auto const &extensionProperty) {
+                        return strcmp(
+                                   extensionProperty.extensionName,
+                                   requiredExtension
+                               ) == 0;
+                    }
+                );
+            }
+        );
+        if (unsupportedPropertyIt != requiredExtensions.end()) {
+            throw std::runtime_error(
+                "Required extension not supported: " +
+                std::string(*unsupportedPropertyIt)
+            );
+        }
+
+        const std::vector<char const *> validationLayers = {
+            "VK_LAYER_KHRONOS_validation"
+        };
+
+        // Get the required layers
+        std::vector<char const *> requiredLayers;
+        if (enableValidationLayers) {
+            requiredLayers.assign(
+                validationLayers.begin(), validationLayers.end()
+            );
+        }
+
+        // Check if the required layers are supported by the Vulkan
+        // implementation.
+        auto layerProperties = context.enumerateInstanceLayerProperties();
+        auto unsupportedLayerIt = std::ranges::find_if( // returns any required
                                                     // layer that is unsupported
         requiredLayers, [&layerProperties](auto const &requiredLayer) {
           return std::ranges::none_of( // to check if unsupported, none of the
@@ -210,440 +217,452 @@ private:
                 return strcmp(layerProperty.layerName, requiredLayer) == 0;
               });
         });
-    if (unsupportedLayerIt != requiredLayers.end()) {
-      throw std::runtime_error(
-          "Required layer not supported: " + std::string(*unsupportedLayerIt)
-      );
-    }
-
-    vk::InstanceCreateInfo createInfo{
-        .pApplicationInfo = &appInfo,
-        .enabledLayerCount = static_cast<uint32_t>(requiredLayers.size()),
-        .ppEnabledLayerNames = requiredLayers.data(),
-        .enabledExtensionCount =
-            static_cast<uint32_t>(requiredExtensions.size()),
-        .ppEnabledExtensionNames = requiredExtensions.data(),
-    };
-
-    instance = vk::raii::Instance(context, createInfo);
-  }
-
-  void createSurface() {
-    VkSurfaceKHR rawSurface;
-
-    /*
-        Vulkan-Hpp has to bridge two different designs: Vulkan's C API and
-        C++ RAII ownership.
-
-        GLFW creates a surface using Vulkan's C API, which outputs a raw
-        VkSurfaceKHR. Vulkan-Hpp's RAII wrapper needs to adopt that handle
-        and know which instance to use when destroying it.
-
-        This is why we first construct `rawSurface`, then pass it into the
-        RAII wrapper so it takes ownership of `rawSurface`, of which it
-        handles resources using RAII.
-
-        From the tutorial itself:
-        "However, as you see in the above, GLFW only deals with the Vulkan
-        C API. The VkSurfaceKHR object is a C API object. Thankfully, it
-        can natively be promoted to the C++ wrapper, and that’s what we do
-        here."
-    */
-    if (glfwCreateWindowSurface(*instance, window, nullptr, &rawSurface) != 0) {
-      throw std::runtime_error("failed to create window surface!");
-    }
-    surface = vk::raii::SurfaceKHR(instance, rawSurface);
-  }
-
-  void createLogicalDevice() {
-    const std::vector<vk::QueueFamilyProperties> queueFamilyProperties =
-        physicalDevice.getQueueFamilyProperties();
-    const auto graphicsQueueFamilyProperty =
-        std::ranges::find_if(queueFamilyProperties, [](auto const &qfp) {
-          return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) !=
-                 static_cast<vk::QueueFlags>(0);
-        });
-
-    // graphicsIndex is the index from the start of "queueFamilyProperties" that
-    // the maching graphics queue family can be found
-    const auto graphicsIndex = static_cast<uint32_t>(std::distance(
-        queueFamilyProperties.begin(), graphicsQueueFamilyProperty
-    ));
-
-    float queuePriority = 0.5f;
-    const vk::DeviceQueueCreateInfo deviceQueueCreateInfo{
-        .queueFamilyIndex = graphicsIndex,
-        .queueCount = 1,
-        .pQueuePriorities = &queuePriority,
-    };
-
-    // get the first index into queueFamilyProperties which supports both
-    // graphics and present
-    uint32_t queueIndex = ~0;
-    for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size();
-         qfpIndex++) {
-      if ((queueFamilyProperties[qfpIndex].queueFlags &
-           vk::QueueFlagBits::eGraphics) &&
-          physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
-        // found a queue family that supports both graphics and present
-        queueIndex = qfpIndex;
-        break;
-      }
-    }
-    if (queueIndex == ~0) {
-      throw std::runtime_error(
-          "Could not find a queue for graphics and present -> terminating"
-      );
-    }
-
-    // Create a chain of feature structures
-    vk::StructureChain<
-        vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features,
-        vk::PhysicalDeviceVulkan13Features,
-        vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
-        featureChain = {
-            {}, // vk::PhysicalDeviceFeatures2 (empty for now)
-            {.shaderDrawParameters =
-                 true}, // Enable shader draw parameters from Vulkan 1.1
-            {.dynamicRendering =
-                 true}, // Enable dynamic rendering from Vulkan 1.3
-            {.extendedDynamicState =
-                 true} // Enable extended dynamic state from the extension
-    };
-
-    const vk::DeviceCreateInfo createInfo{
-        .pNext = &featureChain.get<vk::PhysicalDeviceFeatures2>(),
-        .queueCreateInfoCount = 1,
-        .pQueueCreateInfos = &deviceQueueCreateInfo,
-        .enabledExtensionCount =
-            static_cast<uint32_t>(requiredDeviceExtension.size()),
-        .ppEnabledExtensionNames = requiredDeviceExtension.data(),
-    };
-    device = vk::raii::Device(physicalDevice, createInfo);
-
-    graphicsQueue = vk::raii::Queue(device, graphicsIndex, 0);
-    queue = vk::raii::Queue(device, queueIndex, 0);
-  }
-
-  /*
-   */
-  vk::Extent2D
-  chooseSwapExtent(vk::SurfaceCapabilitiesKHR const &capabilities) {
-    /*
-        currentExtent is only set to the special "undefined" value described
-       above when the window manager lets us choose the extent ourselves; any
-       other value means the surface already dictates a fixed extent that we
-       must use as-is.
-
-        currentExtent is the current width and height of the surface, or the
-       special value (0xFFFFFFFF, 0xFFFFFFFF) indicating that the surface size
-       will be determined by the extent of a swapchain targeting the surface.
-    */
-    if (capabilities.currentExtent.width !=
-        std::numeric_limits<uint32_t>::max()) {
-      return capabilities.currentExtent;
-    }
-    int width, height;
-    glfwGetFramebufferSize(window, &width, &height);
-
-    return {std::clamp<uint32_t>(
-                width, capabilities.minImageExtent.width,
-                capabilities.maxImageExtent.width
-            ),
-            std::clamp<uint32_t>(
-                height, capabilities.minImageExtent.height,
-                capabilities.maxImageExtent.height
-            )};
-  }
-
-  /*
-      Attempt to choose the best swap present mode available. Ranked:
-      1. Mailbox (Triple Buffering)
-      2. FIFO (Regular VSync)
-  */
-  vk::PresentModeKHR chooseSwapPresentMode(
-      std::vector<vk::PresentModeKHR> const &availablePresentModes
-  ) {
-    // Vulkan specifically says that fifo is guranteed; no reason why checking
-    // it was in the tutorial
-    assert(std::ranges::any_of(availablePresentModes, [](auto presentMode) {
-      return presentMode == vk::PresentModeKHR::eFifo;
-    }));
-    const auto hasMailbox = std::ranges::any_of(
-        availablePresentModes, [](const vk::PresentModeKHR value) {
-          return vk::PresentModeKHR::eMailbox == value;
-        }
-    );
-    return hasMailbox ? vk::PresentModeKHR::eMailbox
-                      : vk::PresentModeKHR::eFifo;
-  }
-
-  /*
-      Attempts to choose the swapchain format that supports non linear
-     eB8G8R8A8Srgb. Else defaults to a random item in the available formats.
-  */
-  vk::SurfaceFormatKHR chooseSwapSurfaceFormat(
-      std::vector<vk::SurfaceFormatKHR> const &availableFormats
-  ) {
-    assert(!availableFormats.empty());
-
-    const auto formatIt =
-        std::ranges::find_if(availableFormats, [](const auto &format) {
-          return format.format == vk::Format::eB8G8R8A8Srgb &&
-                 format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear;
-        });
-
-    /*
-        If `formatIt` is a valid index in the vector, return it.
-        Else, return the first format in the vector as a default.
-    */
-    return formatIt != availableFormats.end() ? *formatIt : availableFormats[0];
-  }
-
-  uint32_t chooseSwapMinImageCount(
-      vk::SurfaceCapabilitiesKHR const &surfaceCapabilities
-  ) {
-    auto minImageCount = std::max(3u, surfaceCapabilities.minImageCount);
-    if ((0 < surfaceCapabilities.maxImageCount) &&
-        (surfaceCapabilities.maxImageCount < minImageCount)) {
-      minImageCount = surfaceCapabilities.maxImageCount;
-    }
-    return minImageCount;
-  }
-
-  void createSwapChain() {
-    vk::SurfaceCapabilitiesKHR surfaceCapabilities =
-        physicalDevice.getSurfaceCapabilitiesKHR(*surface);
-    swapChainExtent = chooseSwapExtent(surfaceCapabilities);
-    uint32_t minImageCount = chooseSwapMinImageCount(surfaceCapabilities);
-
-    std::vector<vk::SurfaceFormatKHR> availableFormats =
-        physicalDevice.getSurfaceFormatsKHR(*surface);
-    swapChainSurfaceFormat = chooseSwapSurfaceFormat(availableFormats);
-
-    std::vector<vk::PresentModeKHR> availablePresentModes =
-        physicalDevice.getSurfacePresentModesKHR(*surface);
-
-    vk::SwapchainCreateInfoKHR swapChainCreateInfo{
-        .surface = *surface,
-        .minImageCount = minImageCount,
-        .imageFormat = swapChainSurfaceFormat.format,
-        .imageColorSpace = swapChainSurfaceFormat.colorSpace,
-        .imageExtent = swapChainExtent,
-        .imageArrayLayers = 1,
-        .imageUsage = vk::ImageUsageFlagBits::eColorAttachment,
-        .imageSharingMode = vk::SharingMode::eExclusive,
-        .preTransform = surfaceCapabilities.currentTransform,
-        .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
-        .presentMode = chooseSwapPresentMode(availablePresentModes),
-        .clipped = true
-    };
-
-    swapChain = vk::raii::SwapchainKHR(device, swapChainCreateInfo);
-    swapChainImages = swapChain.getImages();
-  }
-
-  void createImageViews() {
-    assert(swapChainImageViews.empty());
-
-    vk::ImageViewCreateInfo imageViewCreateInfo{
-        .viewType = vk::ImageViewType::e2D,
-        .format = swapChainSurfaceFormat.format,
-        .components = { // no swizzle
-            .r = vk::ComponentSwizzle::eIdentity,
-            .g = vk::ComponentSwizzle::eIdentity,
-            .b = vk::ComponentSwizzle::eIdentity,
-            .a = vk::ComponentSwizzle::eIdentity
-        },
-        /*
-            VkImageAspectFlags    aspectMask;
-            uint32_t              baseMipLevel;
-            uint32_t              levelCount;
-            uint32_t              baseArrayLayer;
-            uint32_t              layerCount;
-        */
-        .subresourceRange = {
-            .aspectMask = vk::ImageAspectFlagBits::eColor,
-            .levelCount = 1,
-            .layerCount = 1,
-        },
-    };
-    for (auto &image : swapChainImages) {
-       imageViewCreateInfo.image = image;
-
-        /*
-            ImageView(
-                const vk::raii::Device& device,
-                const vk::ImageViewCreateInfo& createInfo
+        if (unsupportedLayerIt != requiredLayers.end()) {
+            throw std::runtime_error(
+                "Required layer not supported: " +
+                std::string(*unsupportedLayerIt)
             );
+        }
+
+        vk::InstanceCreateInfo createInfo{
+            .pApplicationInfo = &appInfo,
+            .enabledLayerCount = static_cast<uint32_t>(requiredLayers.size()),
+            .ppEnabledLayerNames = requiredLayers.data(),
+            .enabledExtensionCount =
+                static_cast<uint32_t>(requiredExtensions.size()),
+            .ppEnabledExtensionNames = requiredExtensions.data(),
+        };
+
+        instance = vk::raii::Instance(context, createInfo);
+    }
+
+    void createSurface() {
+        VkSurfaceKHR rawSurface;
+
+        /*
+            Vulkan-Hpp has to bridge two different designs: Vulkan's C API and
+            C++ RAII ownership.
+
+            GLFW creates a surface using Vulkan's C API, which outputs a raw
+            VkSurfaceKHR. Vulkan-Hpp's RAII wrapper needs to adopt that handle
+            and know which instance to use when destroying it.
+
+            This is why we first construct `rawSurface`, then pass it into the
+            RAII wrapper so it takes ownership of `rawSurface`, of which it
+            handles resources using RAII.
+
+            From the tutorial itself:
+            "However, as you see in the above, GLFW only deals with the Vulkan
+            C API. The VkSurfaceKHR object is a C API object. Thankfully, it
+            can natively be promoted to the C++ wrapper, and that’s what we do
+            here."
         */
-        swapChainImageViews.emplace_back(device, imageViewCreateInfo);
-    }
-  }
-
-  /*
-      Returns true if the device:
-      - supports geometry shaders
-      - supports required features
-      - supports a version later or equal to Vulkan 1.3
-      - has a queue family that supports graphics and present commands
-      - supports all the requires extensions specified in
-     `requiredDeviceExtension`
-  */
-  bool isDeviceSuitable(const vk::raii::PhysicalDevice &checkPhysicalDevice) {
-    const auto checkDeviceProperties = checkPhysicalDevice.getProperties();
-    const auto checkDeviceFeatures = checkPhysicalDevice.getFeatures();
-    const auto queueFamilies = checkPhysicalDevice.getQueueFamilyProperties();
-    const auto availableDeviceExtensions =
-        checkPhysicalDevice.enumerateDeviceExtensionProperties();
-
-    const auto features = checkPhysicalDevice.template getFeatures2<
-        vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features,
-        vk::PhysicalDeviceVulkan13Features,
-        vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
-    bool supportsRequiredFeatures =
-        features.template get<vk::PhysicalDeviceVulkan11Features>()
-            .shaderDrawParameters &&
-        features.template get<vk::PhysicalDeviceVulkan13Features>()
-            .dynamicRendering &&
-        features
-            .template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>()
-            .extendedDynamicState;
-
-    const bool hasGeoShader = checkDeviceFeatures.geometryShader;
-    const bool isVulkan13Plus =
-        checkDeviceProperties.apiVersion >= vk::ApiVersion13;
-
-    bool hasGraphicsAndPresentQueueFamily = false;
-    for (uint32_t qfpIndex = 0; qfpIndex < queueFamilies.size(); ++qfpIndex) {
-      auto const &qfp = queueFamilies[qfpIndex];
-
-      if ((qfp.queueFlags & vk::QueueFlagBits::eGraphics) &&
-          checkPhysicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
-        hasGraphicsAndPresentQueueFamily = true;
-        break;
-      }
-    }
-
-    const bool supportsRequiredExtensions = std::ranges::all_of(
-        requiredDeviceExtension,
-        [&availableDeviceExtensions](auto const &requiredDeviceExtension) {
-          return std::ranges::any_of(
-              availableDeviceExtensions,
-              [requiredDeviceExtension](auto const &availableDeviceExtension) {
-                return strcmp(
-                           availableDeviceExtension.extensionName,
-                           requiredDeviceExtension
-                       ) == 0;
-              }
-          );
+        if (glfwCreateWindowSurface(*instance, window, nullptr, &rawSurface) !=
+            0) {
+            throw std::runtime_error("failed to create window surface!");
         }
-    );
-
-    return (
-        hasGeoShader && supportsRequiredFeatures && isVulkan13Plus &&
-        hasGraphicsAndPresentQueueFamily && supportsRequiredExtensions
-    );
-  }
-
-  void pickPhysicalDevice() {
-    // returns a vec of all devices that support vulkan on the machine
-    auto physicalDevices = instance.enumeratePhysicalDevices();
-
-    // no devices support vulkan, throw
-    if (physicalDevices.empty()) {
-      throw std::runtime_error("failed to find GPUs with Vulkan support!");
+        surface = vk::raii::SurfaceKHR(instance, rawSurface);
     }
 
-    for (const auto &checkPhysicalDevice : physicalDevices) {
-      if (isDeviceSuitable(checkPhysicalDevice)) {
-        physicalDevice = checkPhysicalDevice;
+    void createLogicalDevice() {
+        const std::vector<vk::QueueFamilyProperties> queueFamilyProperties =
+            physicalDevice.getQueueFamilyProperties();
+        const auto graphicsQueueFamilyProperty =
+            std::ranges::find_if(queueFamilyProperties, [](auto const &qfp) {
+                return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) !=
+                       static_cast<vk::QueueFlags>(0);
+            });
 
-        // the favored device is a discrete GPU; break if one is found
-        if (checkPhysicalDevice.getProperties().deviceType ==
-            vk::PhysicalDeviceType::eDiscreteGpu) {
-          break;
+        // graphicsIndex is the index from the start of "queueFamilyProperties"
+        // that the maching graphics queue family can be found
+        const auto graphicsIndex = static_cast<uint32_t>(std::distance(
+            queueFamilyProperties.begin(), graphicsQueueFamilyProperty
+        ));
+
+        float queuePriority = 0.5f;
+        const vk::DeviceQueueCreateInfo deviceQueueCreateInfo{
+            .queueFamilyIndex = graphicsIndex,
+            .queueCount = 1,
+            .pQueuePriorities = &queuePriority,
+        };
+
+        // get the first index into queueFamilyProperties which supports both
+        // graphics and present
+        uint32_t queueIndex = ~0;
+        for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size();
+             qfpIndex++) {
+            if ((queueFamilyProperties[qfpIndex].queueFlags &
+                 vk::QueueFlagBits::eGraphics) &&
+                physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
+                // found a queue family that supports both graphics and present
+                queueIndex = qfpIndex;
+                break;
+            }
         }
-      }
+        if (queueIndex == ~0) {
+            throw std::runtime_error(
+                "Could not find a queue for graphics and present -> terminating"
+            );
+        }
+
+        // Create a chain of feature structures
+        vk::StructureChain<
+            vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features,
+            vk::PhysicalDeviceVulkan13Features,
+            vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
+            featureChain = {
+                {}, // vk::PhysicalDeviceFeatures2 (empty for now)
+                {.shaderDrawParameters =
+                     true}, // Enable shader draw parameters from Vulkan 1.1
+                {.dynamicRendering =
+                     true}, // Enable dynamic rendering from Vulkan 1.3
+                {.extendedDynamicState =
+                     true} // Enable extended dynamic state from the extension
+        };
+
+        const vk::DeviceCreateInfo createInfo{
+            .pNext = &featureChain.get<vk::PhysicalDeviceFeatures2>(),
+            .queueCreateInfoCount = 1,
+            .pQueueCreateInfos = &deviceQueueCreateInfo,
+            .enabledExtensionCount =
+                static_cast<uint32_t>(requiredDeviceExtension.size()),
+            .ppEnabledExtensionNames = requiredDeviceExtension.data(),
+        };
+        device = vk::raii::Device(physicalDevice, createInfo);
+
+        graphicsQueue = vk::raii::Queue(device, graphicsIndex, 0);
+        queue = vk::raii::Queue(device, queueIndex, 0);
     }
 
-    if (physicalDevice == nullptr) {
-      throw std::runtime_error(
-          "failed to find a suitable GPU with required features!"
-      );
+    /*
+     */
+    vk::Extent2D
+    chooseSwapExtent(vk::SurfaceCapabilitiesKHR const &capabilities) {
+        /*
+            currentExtent is only set to the special "undefined" value described
+           above when the window manager lets us choose the extent ourselves;
+           any other value means the surface already dictates a fixed extent
+           that we must use as-is.
+
+            currentExtent is the current width and height of the surface, or the
+           special value (0xFFFFFFFF, 0xFFFFFFFF) indicating that the surface
+           size will be determined by the extent of a swapchain targeting the
+           surface.
+        */
+        if (capabilities.currentExtent.width !=
+            std::numeric_limits<uint32_t>::max()) {
+            return capabilities.currentExtent;
+        }
+        int width, height;
+        glfwGetFramebufferSize(window, &width, &height);
+
+        return {std::clamp<uint32_t>(
+                    width, capabilities.minImageExtent.width,
+                    capabilities.maxImageExtent.width
+                ),
+                std::clamp<uint32_t>(
+                    height, capabilities.minImageExtent.height,
+                    capabilities.maxImageExtent.height
+                )};
     }
-  }
 
-  void setupDebugMessenger() {
-    if (!enableValidationLayers)
-      return;
-
-    // specifies all the severities the callback should be called for
-    vk::DebugUtilsMessageSeverityFlagsEXT severityFlags(
-        vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning |
-        vk::DebugUtilsMessageSeverityFlagBitsEXT::eError
-    );
-
-    // specifies all the message types the callback should be called for
-    vk::DebugUtilsMessageTypeFlagsEXT messageTypeFlags(
-        vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
-        vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance |
-        vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation
-    );
-
-    vk::DebugUtilsMessengerCreateInfoEXT createInfo{
-        .messageSeverity = severityFlags,
-        .messageType = messageTypeFlags,
-        .pfnUserCallback = &debugCallback
-    };
-
-    debugMessenger = vk::raii::DebugUtilsMessengerEXT(instance, createInfo);
-  }
-
-  void mainLoop() {
-
-    // keep the application running until either an error occurs or the window
-    // is closed
-    while (!glfwWindowShouldClose(window)) {
-      glfwPollEvents();
+    /*
+        Attempt to choose the best swap present mode available. Ranked:
+        1. Mailbox (Triple Buffering)
+        2. FIFO (Regular VSync)
+    */
+    vk::PresentModeKHR chooseSwapPresentMode(
+        std::vector<vk::PresentModeKHR> const &availablePresentModes
+    ) {
+        // Vulkan specifically says that fifo is guranteed; no reason why
+        // checking it was in the tutorial
+        assert(std::ranges::any_of(availablePresentModes, [](auto presentMode) {
+            return presentMode == vk::PresentModeKHR::eFifo;
+        }));
+        const auto hasMailbox = std::ranges::any_of(
+            availablePresentModes, [](const vk::PresentModeKHR value) {
+                return vk::PresentModeKHR::eMailbox == value;
+            }
+        );
+        return hasMailbox ? vk::PresentModeKHR::eMailbox
+                          : vk::PresentModeKHR::eFifo;
     }
-  }
 
-  void cleanup() {}
+    /*
+        Attempts to choose the swapchain format that supports non linear
+       eB8G8R8A8Srgb. Else defaults to a random item in the available formats.
+    */
+    vk::SurfaceFormatKHR chooseSwapSurfaceFormat(
+        std::vector<vk::SurfaceFormatKHR> const &availableFormats
+    ) {
+        assert(!availableFormats.empty());
 
-  void initWindow() {
-    // GLFW was originally designed to create an OpenGL context, tell it not to
-    // with a window hint
-    glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+        const auto formatIt =
+            std::ranges::find_if(availableFormats, [](const auto &format) {
+                return format.format == vk::Format::eB8G8R8A8Srgb &&
+                       format.colorSpace == vk::ColorSpaceKHR::eSrgbNonlinear;
+            });
 
-    // Window resizing needs special handling; disable now for simplicity
-    glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+        /*
+            If `formatIt` is a valid index in the vector, return it.
+            Else, return the first format in the vector as a default.
+        */
+        return formatIt != availableFormats.end() ? *formatIt
+                                                  : availableFormats[0];
+    }
 
-    constexpr uint32_t WIDTH = 800;
-    constexpr uint32_t HEIGHT = 600;
+    uint32_t chooseSwapMinImageCount(
+        vk::SurfaceCapabilitiesKHR const &surfaceCapabilities
+    ) {
+        auto minImageCount = std::max(3u, surfaceCapabilities.minImageCount);
+        if ((0 < surfaceCapabilities.maxImageCount) &&
+            (surfaceCapabilities.maxImageCount < minImageCount)) {
+            minImageCount = surfaceCapabilities.maxImageCount;
+        }
+        return minImageCount;
+    }
 
-    window = glfwCreateWindow(WIDTH, HEIGHT, "Vulkan", nullptr, nullptr);
-  }
+    void createSwapChain() {
+        vk::SurfaceCapabilitiesKHR surfaceCapabilities =
+            physicalDevice.getSurfaceCapabilitiesKHR(*surface);
+        swapChainExtent = chooseSwapExtent(surfaceCapabilities);
+        uint32_t minImageCount = chooseSwapMinImageCount(surfaceCapabilities);
 
-  void initVulkan() {
-    createInstance();
-    setupDebugMessenger();
-    createSurface();
-    pickPhysicalDevice();
-    createLogicalDevice();
-    createSwapChain();
-    createImageViews();
-  }
+        std::vector<vk::SurfaceFormatKHR> availableFormats =
+            physicalDevice.getSurfaceFormatsKHR(*surface);
+        swapChainSurfaceFormat = chooseSwapSurfaceFormat(availableFormats);
+
+        std::vector<vk::PresentModeKHR> availablePresentModes =
+            physicalDevice.getSurfacePresentModesKHR(*surface);
+
+        vk::SwapchainCreateInfoKHR swapChainCreateInfo{
+            .surface = *surface,
+            .minImageCount = minImageCount,
+            .imageFormat = swapChainSurfaceFormat.format,
+            .imageColorSpace = swapChainSurfaceFormat.colorSpace,
+            .imageExtent = swapChainExtent,
+            .imageArrayLayers = 1,
+            .imageUsage = vk::ImageUsageFlagBits::eColorAttachment,
+            .imageSharingMode = vk::SharingMode::eExclusive,
+            .preTransform = surfaceCapabilities.currentTransform,
+            .compositeAlpha = vk::CompositeAlphaFlagBitsKHR::eOpaque,
+            .presentMode = chooseSwapPresentMode(availablePresentModes),
+            .clipped = true
+        };
+
+        swapChain = vk::raii::SwapchainKHR(device, swapChainCreateInfo);
+        swapChainImages = swapChain.getImages();
+    }
+
+    void createImageViews() {
+        assert(swapChainImageViews.empty());
+
+        vk::ImageViewCreateInfo imageViewCreateInfo{
+            .viewType = vk::ImageViewType::e2D,
+            .format = swapChainSurfaceFormat.format,
+            .components =
+                {// no swizzle
+                 .r = vk::ComponentSwizzle::eIdentity,
+                 .g = vk::ComponentSwizzle::eIdentity,
+                 .b = vk::ComponentSwizzle::eIdentity,
+                 .a = vk::ComponentSwizzle::eIdentity
+                },
+            /*
+                VkImageAspectFlags    aspectMask;
+                uint32_t              baseMipLevel;
+                uint32_t              levelCount;
+                uint32_t              baseArrayLayer;
+                uint32_t              layerCount;
+            */
+            .subresourceRange = {
+                .aspectMask = vk::ImageAspectFlagBits::eColor,
+                .levelCount = 1,
+                .layerCount = 1,
+            },
+        };
+        for (auto &image : swapChainImages) {
+            imageViewCreateInfo.image = image;
+
+            /*
+                ImageView(
+                    const vk::raii::Device& device,
+                    const vk::ImageViewCreateInfo& createInfo
+                );
+            */
+            swapChainImageViews.emplace_back(device, imageViewCreateInfo);
+        }
+    }
+
+    /*
+        Returns true if the device:
+        - supports geometry shaders
+        - supports required features
+        - supports a version later or equal to Vulkan 1.3
+        - has a queue family that supports graphics and present commands
+        - supports all the requires extensions specified in
+       `requiredDeviceExtension`
+    */
+    bool isDeviceSuitable(const vk::raii::PhysicalDevice &checkPhysicalDevice) {
+        const auto checkDeviceProperties = checkPhysicalDevice.getProperties();
+        const auto checkDeviceFeatures = checkPhysicalDevice.getFeatures();
+        const auto queueFamilies =
+            checkPhysicalDevice.getQueueFamilyProperties();
+        const auto availableDeviceExtensions =
+            checkPhysicalDevice.enumerateDeviceExtensionProperties();
+
+        const auto features = checkPhysicalDevice.template getFeatures2<
+            vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features,
+            vk::PhysicalDeviceVulkan13Features,
+            vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
+        bool supportsRequiredFeatures =
+            features.template get<vk::PhysicalDeviceVulkan11Features>()
+                .shaderDrawParameters &&
+            features.template get<vk::PhysicalDeviceVulkan13Features>()
+                .dynamicRendering &&
+            features
+                .template get<
+                    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>()
+                .extendedDynamicState;
+
+        const bool hasGeoShader = checkDeviceFeatures.geometryShader;
+        const bool isVulkan13Plus =
+            checkDeviceProperties.apiVersion >= vk::ApiVersion13;
+
+        bool hasGraphicsAndPresentQueueFamily = false;
+        for (uint32_t qfpIndex = 0; qfpIndex < queueFamilies.size();
+             ++qfpIndex) {
+            auto const &qfp = queueFamilies[qfpIndex];
+
+            if ((qfp.queueFlags & vk::QueueFlagBits::eGraphics) &&
+                checkPhysicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
+                hasGraphicsAndPresentQueueFamily = true;
+                break;
+            }
+        }
+
+        const bool supportsRequiredExtensions = std::ranges::all_of(
+            requiredDeviceExtension,
+            [&availableDeviceExtensions](auto const &requiredDeviceExtension) {
+                return std::ranges::any_of(
+                    availableDeviceExtensions,
+                    [requiredDeviceExtension](
+                        auto const &availableDeviceExtension
+                    ) {
+                        return strcmp(
+                                   availableDeviceExtension.extensionName,
+                                   requiredDeviceExtension
+                               ) == 0;
+                    }
+                );
+            }
+        );
+
+        return (
+            hasGeoShader && supportsRequiredFeatures && isVulkan13Plus &&
+            hasGraphicsAndPresentQueueFamily && supportsRequiredExtensions
+        );
+    }
+
+    void pickPhysicalDevice() {
+        // returns a vec of all devices that support vulkan on the machine
+        auto physicalDevices = instance.enumeratePhysicalDevices();
+
+        // no devices support vulkan, throw
+        if (physicalDevices.empty()) {
+            throw std::runtime_error(
+                "failed to find GPUs with Vulkan support!"
+            );
+        }
+
+        for (const auto &checkPhysicalDevice : physicalDevices) {
+            if (isDeviceSuitable(checkPhysicalDevice)) {
+                physicalDevice = checkPhysicalDevice;
+
+                // the favored device is a discrete GPU; break if one is found
+                if (checkPhysicalDevice.getProperties().deviceType ==
+                    vk::PhysicalDeviceType::eDiscreteGpu) {
+                    break;
+                }
+            }
+        }
+
+        if (physicalDevice == nullptr) {
+            throw std::runtime_error(
+                "failed to find a suitable GPU with required features!"
+            );
+        }
+    }
+
+    void setupDebugMessenger() {
+        if (!enableValidationLayers)
+            return;
+
+        // specifies all the severities the callback should be called for
+        vk::DebugUtilsMessageSeverityFlagsEXT severityFlags(
+            vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning |
+            vk::DebugUtilsMessageSeverityFlagBitsEXT::eError
+        );
+
+        // specifies all the message types the callback should be called for
+        vk::DebugUtilsMessageTypeFlagsEXT messageTypeFlags(
+            vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral |
+            vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance |
+            vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation
+        );
+
+        vk::DebugUtilsMessengerCreateInfoEXT createInfo{
+            .messageSeverity = severityFlags,
+            .messageType = messageTypeFlags,
+            .pfnUserCallback = &debugCallback
+        };
+
+        debugMessenger = vk::raii::DebugUtilsMessengerEXT(instance, createInfo);
+    }
+
+    void mainLoop() {
+
+        // keep the application running until either an error occurs or the
+        // window is closed
+        while (!glfwWindowShouldClose(window)) {
+            glfwPollEvents();
+        }
+    }
+
+    void cleanup() {}
+
+    void initWindow() {
+        // GLFW was originally designed to create an OpenGL context, tell it not
+        // to with a window hint
+        glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+
+        // Window resizing needs special handling; disable now for simplicity
+        glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+
+        constexpr uint32_t WIDTH = 800;
+        constexpr uint32_t HEIGHT = 600;
+
+        window = glfwCreateWindow(WIDTH, HEIGHT, "Vulkan", nullptr, nullptr);
+    }
+
+    void initVulkan() {
+        createInstance();
+        setupDebugMessenger();
+        createSurface();
+        pickPhysicalDevice();
+        createLogicalDevice();
+        createSwapChain();
+        createImageViews();
+    }
 };
 
 int main() {
-  try {
-    HelloTriangleApplication app;
-    app.run();
-  } catch (const std::exception &e) {
-    std::cerr << e.what() << std::endl;
-    return EXIT_FAILURE;
-  }
+    try {
+        HelloTriangleApplication app;
+        app.run();
+    } catch (const std::exception &e) {
+        std::cerr << e.what() << std::endl;
+        return EXIT_FAILURE;
+    }
 
-  return EXIT_SUCCESS;
+    return EXIT_SUCCESS;
 }
