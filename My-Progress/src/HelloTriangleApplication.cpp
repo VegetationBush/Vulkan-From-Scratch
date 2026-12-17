@@ -334,8 +334,6 @@ class HelloTriangleApplication {
         queue = vk::raii::Queue(device, queueIndex, 0);
     }
 
-    /*
-     */
     vk::Extent2D
     chooseSwapExtent(vk::SurfaceCapabilitiesKHR const &capabilities) {
         /*
@@ -628,6 +626,10 @@ class HelloTriangleApplication {
         }
     }
 
+    void createGraphicsPipeline() {
+        
+    }
+
     void cleanup() {}
 
     void initWindow() {
@@ -652,6 +654,7 @@ class HelloTriangleApplication {
         createLogicalDevice();
         createSwapChain();
         createImageViews();
+        createGraphicsPipeline();
     }
 };
 
