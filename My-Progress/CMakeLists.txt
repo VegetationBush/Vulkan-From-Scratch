@@ -58,7 +58,7 @@ add_custom_command(
             -entry fragMain
             -o "${SHADER_OUTPUT}"
     DEPENDS "${SHADER_SOURCE}"
-    VERBATIM
+    VERBATIM # tells the command to pass exactly as written
     COMMENT "Compiling Slang shaders"
 )
 
