@@ -98,6 +98,14 @@ static std::vector<char> readFile(const std::string &filename) {
     if (!file.is_open()) {
         throw std::runtime_error("failed to open file!");
     }
+
+    std::vector<char> buffer(file.tellg());
+    file.seekg(0, std::ios::beg);
+    file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+
+    file.close();
+
+    return buffer;
 }
 
 class HelloTriangleApplication {
@@ -643,10 +651,11 @@ class HelloTriangleApplication {
             .pCode = reinterpret_cast<const uint32_t *>(code.data())
         };
         vk::raii::ShaderModule shaderModule{device, createInfo};
+
         return shaderModule;
     }
     void createGraphicsPipeline() {
-        const auto shaderCode = readFile("./slang.spv");
+        const auto shaderCode = readFile("./shader.spv");
         vk::raii::ShaderModule shaderModule = createShaderModule(shaderCode);
 
         vk::PipelineShaderStageCreateInfo vertShaderStageInfo{

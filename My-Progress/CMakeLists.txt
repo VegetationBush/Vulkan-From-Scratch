@@ -40,7 +40,7 @@ find_program(SLANGC_EXECUTABLE
     REQUIRED
 )
 
-set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/shaders/shader.slang")
+set(SHADER_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/shader.slang")
 set(SHADER_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 set(SHADER_OUTPUT "${SHADER_OUTPUT_DIR}/shader.spv")
 
@@ -64,6 +64,15 @@ add_custom_command(
 
 add_custom_target(compile_shaders DEPENDS "${SHADER_OUTPUT}")
 add_dependencies(app compile_shaders)
+
+target_compile_definitions(app PRIVATE SHADER_PATH="${SHADER_OUTPUT}")
+
+add_custom_command(TARGET app POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${SHADER_OUTPUT}"
+            "$<TARGET_FILE_DIR:app>/shader.spv"
+    VERBATIM
+)
 
 # Optionally disable optimization in Debug builds (faster testing!)
 option(DEBUG_OPTIMIZATIONS "Enable optimizations in Debug builds" OFF)
