@@ -118,23 +118,41 @@ class HelloTriangleApplication {
     }
 
   private:
-    GlfwGuard glfwGuard;
-    GLFWwindow *window = nullptr;
-    vk::raii::Context context;
-    vk::raii::Instance instance = nullptr;
-    vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
-    vk::raii::PhysicalDevice physicalDevice = nullptr;
-    vk::raii::Device device = nullptr;
-    vk::raii::Queue graphicsQueue = nullptr;
-    vk::raii::SurfaceKHR surface = nullptr;
-    vk::raii::Queue queue = nullptr;
-    vk::raii::PipelineLayout pipelineLayout = nullptr;
+    GlfwGuard glfwGuard;          // Ensures the gflw initialization works
+    GLFWwindow *window = nullptr; // Window the surface writes to
+    vk::raii::Context context; // Loads the Vulkan library and dispatches global
+                               // (pre-instance) functions
+    vk::raii::Instance instance =
+        nullptr; // Connection between the app and Vulkan; created after context
+    vk::raii::DebugUtilsMessengerEXT debugMessenger =
+        nullptr; // Receives validation-layer messages (errors, warnings) via a
+                 // callback
+    vk::raii::PhysicalDevice physicalDevice =
+        nullptr; // Handle to the selected GPU (queried for
+                 // properties/features/queues)
+    vk::raii::Device device = nullptr; // Logical device: the main interface for
+                                       // creating GPU resources
+    vk::raii::Queue graphicsQueue =
+        nullptr; // Queue used to submit graphics/draw command buffers
+    vk::raii::SurfaceKHR surface =
+        nullptr; // Abstract window surface to present rendered images to
+    vk::raii::PipelineLayout pipelineLayout =
+        nullptr; // Describes descriptor sets and push constants used by the
+                 // pipeline
 
-    vk::raii::SwapchainKHR swapChain = nullptr;
-    std::vector<vk::Image> swapChainImages;
-    vk::SurfaceFormatKHR swapChainSurfaceFormat;
-    vk::Extent2D swapChainExtent;
-    std::vector<vk::raii::ImageView> swapChainImageViews;
+    vk::raii::SwapchainKHR swapChain =
+        nullptr; // Chain of images that are rendered to and presented to the
+                 // surface
+    std::vector<vk::Image> swapChainImages; // Raw images owned by the swapchain
+                                            // (not destroyed manually)
+    vk::SurfaceFormatKHR
+        swapChainSurfaceFormat; // Chosen pixel format + color space for the
+                                // swapchain images
+    vk::Extent2D
+        swapChainExtent; // Resolution (width/height) of the swapchain images
+    std::vector<vk::raii::ImageView>
+        swapChainImageViews; // Views describing how to access each swapchain
+                             // image (one per image)
 
     /*
         Instance extensions are optional features that extend the Vulkan API at
@@ -350,7 +368,6 @@ class HelloTriangleApplication {
         device = vk::raii::Device(physicalDevice, createInfo);
 
         graphicsQueue = vk::raii::Queue(device, graphicsIndex, 0);
-        queue = vk::raii::Queue(device, queueIndex, 0);
     }
 
     vk::Extent2D
@@ -723,6 +740,40 @@ class HelloTriangleApplication {
         };
 
         pipelineLayout = vk::raii::PipelineLayout(device, pipelineLayoutInfo);
+
+        vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo{
+            .colorAttachmentCount = 1,
+            .pColorAttachmentFormats = &swapChainSurfaceFormat.format
+        };
+
+        vk::PipelineColorBlendStateCreateInfo colorBlending{
+            .logicOpEnable = vk::False,
+            .logicOp = vk::LogicOp::eCopy,
+            .attachmentCount = 1,
+            .pAttachments = &colorBlendAttachment
+        };
+
+        vk::StructureChain<
+            vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo>
+            pipelineCreateInfoChain = {
+                vk::GraphicsPipelineCreateInfo{
+                    .stageCount = 2,
+                    .pStages = shaderStages,
+                    .pVertexInputState = &vertexInputInfo,
+                    .pInputAssemblyState = &inputAssembly,
+                    .pViewportState = &viewportState,
+                    .pRasterizationState = &rasterizer,
+                    .pMultisampleState = &multisampling,
+                    .pColorBlendState = &colorBlending,
+                    .pDynamicState = &dynamicState,
+                    .layout = pipelineLayout,
+                    .renderPass = nullptr,
+                },
+                vk::PipelineRenderingCreateInfo{
+                    .colorAttachmentCount = 1,
+                    .pColorAttachmentFormats = &swapChainSurfaceFormat.format,
+                }
+        };
     }
 
     void cleanup() {}
