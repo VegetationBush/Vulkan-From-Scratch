@@ -139,6 +139,7 @@ class HelloTriangleApplication {
     vk::raii::PipelineLayout pipelineLayout =
         nullptr; // Describes descriptor sets and push constants used by the
                  // pipeline
+    vk::raii::Pipeline graphicsPipeline = nullptr; // The graphics pipeline
 
     vk::raii::SwapchainKHR swapChain =
         nullptr; // Chain of images that are rendered to and presented to the
@@ -774,16 +775,22 @@ class HelloTriangleApplication {
                     .pColorAttachmentFormats = &swapChainSurfaceFormat.format,
                 }
         };
-    }
+
+        graphicsPipeline = vk::raii::Pipeline(
+            device, nullptr,
+            pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>()
+        );
+    };
 
     void cleanup() {}
 
     void initWindow() {
-        // GLFW was originally designed to create an OpenGL context, tell it not
-        // to with a window hint
+        // GLFW was originally designed to create an OpenGL context, tell it
+        // not to with a window hint
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
-        // Window resizing needs special handling; disable now for simplicity
+        // Window resizing needs special handling; disable now for
+        // simplicity
         glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
 
         constexpr uint32_t WIDTH = 800;
