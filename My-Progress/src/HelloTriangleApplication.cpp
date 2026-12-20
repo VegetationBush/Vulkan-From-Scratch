@@ -140,6 +140,9 @@ class HelloTriangleApplication {
         nullptr; // Describes descriptor sets and push constants used by the
                  // pipeline
     vk::raii::Pipeline graphicsPipeline = nullptr; // The graphics pipeline
+    uint32_t queueIndex = ~0;
+    vk::raii::CommandBuffer commandBuffer = nullptr;
+    vk::raii::CommandPool commandPool = nullptr;
 
     vk::raii::SwapchainKHR swapChain =
         nullptr; // Chain of images that are rendered to and presented to the
@@ -326,7 +329,6 @@ class HelloTriangleApplication {
 
         // get the first index into queueFamilyProperties which supports both
         // graphics and present
-        uint32_t queueIndex = ~0;
         for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size();
              qfpIndex++) {
             if ((queueFamilyProperties[qfpIndex].queueFlags &
@@ -742,11 +744,6 @@ class HelloTriangleApplication {
 
         pipelineLayout = vk::raii::PipelineLayout(device, pipelineLayoutInfo);
 
-        vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo{
-            .colorAttachmentCount = 1,
-            .pColorAttachmentFormats = &swapChainSurfaceFormat.format
-        };
-
         vk::PipelineColorBlendStateCreateInfo colorBlending{
             .logicOpEnable = vk::False,
             .logicOp = vk::LogicOp::eCopy,
@@ -782,6 +779,124 @@ class HelloTriangleApplication {
         );
     };
 
+    void transition_image_layout(
+        uint32_t imageIndex, vk::ImageLayout old_layout,
+        vk::ImageLayout new_layout, vk::AccessFlags2 src_access_mask,
+        vk::AccessFlags2 dst_access_mask,
+        vk::PipelineStageFlags2 src_stage_mask,
+        vk::PipelineStageFlags2 dst_stage_mask
+    ) {
+        /*
+            from some research:
+            .oldLayout = old_layout,
+            .newLayout = new_layout,
+
+            The reason the layout is changed is to tell Vulkan exactly what the image
+            is going to be used for. For example, a hypothetical "read" layout optimizes
+            for reads, of which the internal structure and possible cache or compression is
+            set up to operate faster reads. If the image is then changed to a hypothetical
+            "write" layout, it may clear some of the cache and apply different optimization
+            strategies. The old layout should generally match what it actually was, with
+            the exception of "eUndefined", as that just tells it that you don't care about
+            what was in the old layout; just make it congruent to the new layout.
+
+            However, the underlying pixel data generally stays the same.
+        */
+        vk::ImageMemoryBarrier2 barrier = {
+            .srcStageMask = src_stage_mask,
+            .srcAccessMask = src_access_mask,
+            .dstStageMask = dst_stage_mask,
+            .dstAccessMask = dst_access_mask,
+            .oldLayout = old_layout,
+            .newLayout = new_layout,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = swapChainImages[imageIndex],
+            .subresourceRange = {.aspectMask = vk::ImageAspectFlagBits::eColor,
+                                 .baseMipLevel = 0,
+                                 .levelCount = 1,
+                                 .baseArrayLayer = 0,
+                                 .layerCount = 1}
+        };
+        vk::DependencyInfo dependency_info = {.dependencyFlags = {},
+                                              .imageMemoryBarrierCount = 1,
+                                              .pImageMemoryBarriers = &barrier};
+        commandBuffer.pipelineBarrier2(dependency_info);
+    }
+
+    void createCommandPool() {
+        vk::CommandPoolCreateInfo poolInfo{
+            .flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
+            .queueFamilyIndex = queueIndex
+        };
+        commandPool = vk::raii::CommandPool(device, poolInfo);
+    }
+    void createCommandBuffer() {
+        vk::CommandBufferAllocateInfo allocInfo{
+            .commandPool = commandPool,
+            .level = vk::CommandBufferLevel::ePrimary,
+            .commandBufferCount = 1
+        };
+
+        commandBuffer =
+            std::move(vk::raii::CommandBuffers(device, allocInfo).front());
+    }
+    void recordCommandBuffer(uint32_t imageIndex) {
+        commandBuffer.begin({});
+
+        // Transition the image layout for rendering
+        transition_image_layout(
+            imageIndex, vk::ImageLayout::eUndefined,
+            vk::ImageLayout::eColorAttachmentOptimal, {},
+            vk::AccessFlagBits2::eColorAttachmentWrite,
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput
+        );
+
+        // Set up the color attachment
+        vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
+        vk::RenderingAttachmentInfo attachmentInfo = {
+            .imageView = swapChainImageViews[imageIndex],
+            .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
+            .loadOp = vk::AttachmentLoadOp::eClear,
+            .storeOp = vk::AttachmentStoreOp::eStore,
+            .clearValue = clearColor
+        };
+
+        // Set up the rendering info
+        vk::RenderingInfo renderingInfo = {
+            .renderArea = {.offset = {0, 0}, .extent = swapChainExtent},
+            .layerCount = 1,
+            .colorAttachmentCount = 1,
+            .pColorAttachments = &attachmentInfo
+        };
+
+        // Begin rendering
+        commandBuffer.beginRendering(renderingInfo);
+
+        // Rendering commands will go here
+        commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *graphicsPipeline);
+
+        commandBuffer.setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(swapChainExtent.width), static_cast<float>(swapChainExtent.height), 0.0f, 1.0f));
+        commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), swapChainExtent));
+        
+        commandBuffer.draw(3, 1, 0, 0);
+        
+        // End rendering
+        commandBuffer.endRendering();
+
+        // Transition the image layout for presentation
+        transition_image_layout(
+            imageIndex, vk::ImageLayout::eColorAttachmentOptimal,
+            vk::ImageLayout::ePresentSrcKHR,
+            vk::AccessFlagBits2::eColorAttachmentWrite, {},
+            vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+            vk::PipelineStageFlagBits2::eBottomOfPipe
+        );
+
+        commandBuffer.end();
+    }
+
     void cleanup() {}
 
     void initWindow() {
@@ -808,6 +923,7 @@ class HelloTriangleApplication {
         createSwapChain();
         createImageViews();
         createGraphicsPipeline();
+        createCommandPool();
     }
 };
 
