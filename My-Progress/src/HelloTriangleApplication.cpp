@@ -108,6 +108,8 @@ static std::vector<char> readFile(const std::string &filename) {
     return buffer;
 }
 
+constexpr int MAX_FRAMES_IN_FLIGHT = 2;
+
 class HelloTriangleApplication {
   public:
     void run() {
@@ -132,7 +134,7 @@ class HelloTriangleApplication {
                  // properties/features/queues)
     vk::raii::Device device = nullptr; // Logical device: the main interface for
                                        // creating GPU resources
-    vk::raii::Queue graphicsQueue =
+    vk::raii::Queue queue =
         nullptr; // Queue used to submit graphics/draw command buffers
     vk::raii::SurfaceKHR surface =
         nullptr; // Abstract window surface to present rendered images to
@@ -141,8 +143,10 @@ class HelloTriangleApplication {
                  // pipeline
     vk::raii::Pipeline graphicsPipeline = nullptr; // The graphics pipeline
     uint32_t queueIndex = ~0;
-    vk::raii::CommandBuffer commandBuffer = nullptr;
     vk::raii::CommandPool commandPool = nullptr;
+    std::vector<vk::raii::CommandBuffer> commandBuffers;
+
+    uint32_t frameIndex = 0;
 
     vk::raii::SwapchainKHR swapChain =
         nullptr; // Chain of images that are rendered to and presented to the
@@ -157,6 +161,10 @@ class HelloTriangleApplication {
     std::vector<vk::raii::ImageView>
         swapChainImageViews; // Views describing how to access each swapchain
                              // image (one per image)
+
+    std::vector<vk::raii::Semaphore> presentCompleteSemaphores;
+    std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
+    std::vector<vk::raii::Fence> inFlightFences;
 
     /*
         Instance extensions are optional features that extend the Vulkan API at
@@ -308,24 +316,6 @@ class HelloTriangleApplication {
     void createLogicalDevice() {
         const std::vector<vk::QueueFamilyProperties> queueFamilyProperties =
             physicalDevice.getQueueFamilyProperties();
-        const auto graphicsQueueFamilyProperty =
-            std::ranges::find_if(queueFamilyProperties, [](auto const &qfp) {
-                return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) !=
-                       static_cast<vk::QueueFlags>(0);
-            });
-
-        // graphicsIndex is the index from the start of "queueFamilyProperties"
-        // that the maching graphics queue family can be found
-        const auto graphicsIndex = static_cast<uint32_t>(std::distance(
-            queueFamilyProperties.begin(), graphicsQueueFamilyProperty
-        ));
-
-        float queuePriority = 0.5f;
-        const vk::DeviceQueueCreateInfo deviceQueueCreateInfo{
-            .queueFamilyIndex = graphicsIndex,
-            .queueCount = 1,
-            .pQueuePriorities = &queuePriority,
-        };
 
         // get the first index into queueFamilyProperties which supports both
         // graphics and present
@@ -341,9 +331,17 @@ class HelloTriangleApplication {
         }
         if (queueIndex == ~0) {
             throw std::runtime_error(
-                "Could not find a queue for graphics and present -> terminating"
+                "Could not find a queue for wwwwgraphics and present -> "
+                "terminating"
             );
         }
+
+        float queuePriority = 0.5f;
+        const vk::DeviceQueueCreateInfo deviceQueueCreateInfo{
+            .queueFamilyIndex = queueIndex,
+            .queueCount = 1,
+            .pQueuePriorities = &queuePriority,
+        };
 
         // Create a chain of feature structures
         vk::StructureChain<
@@ -354,7 +352,8 @@ class HelloTriangleApplication {
                 {}, // vk::PhysicalDeviceFeatures2 (empty for now)
                 {.shaderDrawParameters =
                      true}, // Enable shader draw parameters from Vulkan 1.1
-                {.dynamicRendering =
+                {.synchronization2 = true,
+                 .dynamicRendering =
                      true}, // Enable dynamic rendering from Vulkan 1.3
                 {.extendedDynamicState =
                      true} // Enable extended dynamic state from the extension
@@ -370,7 +369,7 @@ class HelloTriangleApplication {
         };
         device = vk::raii::Device(physicalDevice, createInfo);
 
-        graphicsQueue = vk::raii::Queue(device, graphicsIndex, 0);
+        queue = vk::raii::Queue(device, queueIndex, 0);
     }
 
     vk::Extent2D
@@ -537,6 +536,7 @@ class HelloTriangleApplication {
         - supports a version later or equal to Vulkan 1.3
         - has a queue family that supports graphics and present commands
         - supports all the requires extensions specified in
+        - supports synchronization2
        `requiredDeviceExtension`
     */
     bool isDeviceSuitable(const vk::raii::PhysicalDevice &checkPhysicalDevice) {
@@ -559,7 +559,9 @@ class HelloTriangleApplication {
             features
                 .template get<
                     vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>()
-                .extendedDynamicState;
+                .extendedDynamicState &&
+            features.template get<vk::PhysicalDeviceVulkan13Features>()
+                .synchronization2;
 
         const bool hasGeoShader = checkDeviceFeatures.geometryShader;
         const bool isVulkan13Plus =
@@ -656,13 +658,46 @@ class HelloTriangleApplication {
         debugMessenger = vk::raii::DebugUtilsMessengerEXT(instance, createInfo);
     }
 
-    void mainLoop() {
-
-        // keep the application running until either an error occurs or the
-        // window is closed
-        while (!glfwWindowShouldClose(window)) {
-            glfwPollEvents();
+    void drawFrame() {
+        auto fenceResult = device.waitForFences(
+            *inFlightFences[frameIndex], vk::True, UINT64_MAX
+        );
+        if (fenceResult != vk::Result::eSuccess) {
+            throw std::runtime_error("failed to wait for fence!");
         }
+        device.resetFences(*inFlightFences[frameIndex]);
+
+        auto [result, imageIndex] = swapChain.acquireNextImage(
+            UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr
+        );
+        recordCommandBuffer(imageIndex);
+        queue.waitIdle();
+
+        vk::PipelineStageFlags waitDestinationStageMask(
+            vk::PipelineStageFlagBits::eColorAttachmentOutput
+        );
+        const vk::SubmitInfo submitInfo{
+            .waitSemaphoreCount = 1,
+            .pWaitSemaphores = &*presentCompleteSemaphores[frameIndex],
+            .pWaitDstStageMask = &waitDestinationStageMask,
+            .commandBufferCount = 1,
+            .pCommandBuffers = &*commandBuffers[frameIndex],
+            .signalSemaphoreCount = 1,
+            .pSignalSemaphores = &*renderFinishedSemaphores[frameIndex]
+        };
+
+        queue.submit(submitInfo, *inFlightFences[frameIndex]);
+
+        const vk::PresentInfoKHR presentInfoKHR{
+            .waitSemaphoreCount = 1,
+            .pWaitSemaphores = &*renderFinishedSemaphores[frameIndex],
+            .swapchainCount = 1,
+            .pSwapchains = &*swapChain,
+            .pImageIndices = &imageIndex
+        };
+        result = queue.presentKHR(presentInfoKHR);
+
+        frameIndex = (frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
     }
 
     [[nodiscard]] vk::raii::ShaderModule
@@ -791,14 +826,16 @@ class HelloTriangleApplication {
             .oldLayout = old_layout,
             .newLayout = new_layout,
 
-            The reason the layout is changed is to tell Vulkan exactly what the image
-            is going to be used for. For example, a hypothetical "read" layout optimizes
-            for reads, of which the internal structure and possible cache or compression is
-            set up to operate faster reads. If the image is then changed to a hypothetical
-            "write" layout, it may clear some of the cache and apply different optimization
-            strategies. The old layout should generally match what it actually was, with
-            the exception of "eUndefined", as that just tells it that you don't care about
-            what was in the old layout; just make it congruent to the new layout.
+            The reason the layout is changed is to tell Vulkan exactly what the
+           image is going to be used for. For example, a hypothetical "read"
+           layout optimizes for reads, of which the internal structure and
+           possible cache or compression is set up to operate faster reads. If
+           the image is then changed to a hypothetical "write" layout, it may
+           clear some of the cache and apply different optimization strategies.
+           The old layout should generally match what it actually was, with the
+           exception of "eUndefined", as that just tells it that you don't care
+           about what was in the old layout; just make it congruent to the new
+           layout.
 
             However, the underlying pixel data generally stays the same.
         */
@@ -821,7 +858,7 @@ class HelloTriangleApplication {
         vk::DependencyInfo dependency_info = {.dependencyFlags = {},
                                               .imageMemoryBarrierCount = 1,
                                               .pImageMemoryBarriers = &barrier};
-        commandBuffer.pipelineBarrier2(dependency_info);
+        commandBuffers[frameIndex].pipelineBarrier2(dependency_info);
     }
 
     void createCommandPool() {
@@ -831,18 +868,16 @@ class HelloTriangleApplication {
         };
         commandPool = vk::raii::CommandPool(device, poolInfo);
     }
-    void createCommandBuffer() {
+    void createCommandBuffers() {
         vk::CommandBufferAllocateInfo allocInfo{
             .commandPool = commandPool,
             .level = vk::CommandBufferLevel::ePrimary,
-            .commandBufferCount = 1
+            .commandBufferCount = MAX_FRAMES_IN_FLIGHT
         };
-
-        commandBuffer =
-            std::move(vk::raii::CommandBuffers(device, allocInfo).front());
+        commandBuffers = vk::raii::CommandBuffers(device, allocInfo);
     }
     void recordCommandBuffer(uint32_t imageIndex) {
-        commandBuffer.begin({});
+        commandBuffers[frameIndex].begin({});
 
         // Transition the image layout for rendering
         transition_image_layout(
@@ -872,18 +907,27 @@ class HelloTriangleApplication {
         };
 
         // Begin rendering
-        commandBuffer.beginRendering(renderingInfo);
+        commandBuffers[frameIndex].beginRendering(renderingInfo);
 
         // Rendering commands will go here
-        commandBuffer.bindPipeline(vk::PipelineBindPoint::eGraphics, *graphicsPipeline);
+        commandBuffers[frameIndex].bindPipeline(
+            vk::PipelineBindPoint::eGraphics, *graphicsPipeline
+        );
 
-        commandBuffer.setViewport(0, vk::Viewport(0.0f, 0.0f, static_cast<float>(swapChainExtent.width), static_cast<float>(swapChainExtent.height), 0.0f, 1.0f));
-        commandBuffer.setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), swapChainExtent));
-        
-        commandBuffer.draw(3, 1, 0, 0);
-        
+        commandBuffers[frameIndex].setViewport(
+            0, vk::Viewport(
+                   0.0f, 0.0f, static_cast<float>(swapChainExtent.width),
+                   static_cast<float>(swapChainExtent.height), 0.0f, 1.0f
+               )
+        );
+        commandBuffers[frameIndex].setScissor(
+            0, vk::Rect2D(vk::Offset2D(0, 0), swapChainExtent)
+        );
+
+        commandBuffers[frameIndex].draw(3, 1, 0, 0);
+
         // End rendering
-        commandBuffer.endRendering();
+        commandBuffers[frameIndex].endRendering();
 
         // Transition the image layout for presentation
         transition_image_layout(
@@ -894,10 +938,28 @@ class HelloTriangleApplication {
             vk::PipelineStageFlagBits2::eBottomOfPipe
         );
 
-        commandBuffer.end();
+        commandBuffers[frameIndex].end();
     }
 
-    void cleanup() {}
+    void createSyncObjects() {
+        assert(
+            presentCompleteSemaphores.empty() &&
+            renderFinishedSemaphores.empty() && inFlightFences.empty()
+        );
+
+        for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+            presentCompleteSemaphores.emplace_back(
+                device, vk::SemaphoreCreateInfo()
+            );
+            renderFinishedSemaphores.emplace_back(
+                device, vk::SemaphoreCreateInfo()
+            );
+            inFlightFences.emplace_back(
+                device,
+                vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}
+            );
+        }
+    }
 
     void initWindow() {
         // GLFW was originally designed to create an OpenGL context, tell it
@@ -924,7 +986,23 @@ class HelloTriangleApplication {
         createImageViews();
         createGraphicsPipeline();
         createCommandPool();
+        createCommandBuffers();
+        createSyncObjects();
     }
+
+    void mainLoop() {
+
+        // keep the application running until either an error occurs or the
+        // window is closed
+        while (!glfwWindowShouldClose(window)) {
+            glfwPollEvents();
+            drawFrame();
+        }
+
+        device.waitIdle();
+    }
+    
+    void cleanup() {}
 };
 
 int main() {
