@@ -15,7 +15,9 @@ import vulkan_hpp;
 #include <GLFW/glfw3native.h>
 
 #include "gflw_guard.hpp"
+#include <glm/glm.hpp>
 
+#include <array>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -92,6 +94,31 @@ static const std::vector<const char *> requiredDeviceExtension = {
     vk::KHRSwapchainExtensionName
 };
 
+struct Vertex {
+    glm::vec2 pos;
+    glm::vec3 color;
+
+    static vk::VertexInputBindingDescription getBindingDescription() {
+        return {.binding = 0,
+                .stride = sizeof(Vertex),
+                .inputRate = vk::VertexInputRate::eVertex};
+    }
+    static std::array<vk::VertexInputAttributeDescription, 2>
+    getAttributeDescriptions() {
+        return {{{.location = 0,
+                  .binding = 0,
+                  .format = vk::Format::eR32G32Sfloat,
+                  .offset = offsetof(Vertex, pos)},
+                 {.location = 1,
+                  .binding = 0,
+                  .format = vk::Format::eR32G32B32Sfloat,
+                  .offset = offsetof(Vertex, color)}}};
+    }
+};
+
+const std::vector<Vertex> vertices = {{{0.0f, -0.5f}, {1.0f, 0.0f, 0.0f}},
+                                      {{0.5f, 0.5f}, {0.0f, 1.0f, 0.0f}},
+                                      {{-0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}}};
 static std::vector<char> readFile(const std::string &filename) {
     std::ifstream file(filename, std::ios::ate | std::ios::binary);
 
@@ -671,8 +698,7 @@ class HelloTriangleApplication {
         auto [result, imageIndex] = swapChain.acquireNextImage(
             UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr
         );
-
-
+        
         if (result != vk::Result::eSuccess &&
             result != vk::Result::eSuboptimalKHR) {
             assert(
@@ -715,9 +741,9 @@ class HelloTriangleApplication {
         frameIndex = (frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
 
         /*
-            the swapchain is recreated AFTER presentation to ensure that the semaphore to
-            be signaled "presentCompleteSemaphores[frameIndex]" when using acquireNextImage is
-            properly consumed
+            the swapchain is recreated AFTER presentation to ensure that the
+           semaphore to be signaled "presentCompleteSemaphores[frameIndex]" when
+           using acquireNextImage is properly consumed
         */
         if (result == vk::Result::eErrorOutOfDateKHR || framebufferResized) {
             framebufferResized = false;
@@ -754,7 +780,15 @@ class HelloTriangleApplication {
             vertShaderStageInfo, fragShaderStageInfo
         };
 
-        vk::PipelineVertexInputStateCreateInfo vertexInputInfo;
+        auto bindingDescription = Vertex::getBindingDescription();
+        auto attributeDescriptions = Vertex::getAttributeDescriptions();
+        vk::PipelineVertexInputStateCreateInfo vertexInputInfo{
+            .vertexBindingDescriptionCount = 1,
+            .pVertexBindingDescriptions = &bindingDescription,
+            .vertexAttributeDescriptionCount =
+                static_cast<uint32_t>(attributeDescriptions.size()),
+            .pVertexAttributeDescriptions = attributeDescriptions.data()
+        };
 
         vk::PipelineInputAssemblyStateCreateInfo inputAssembly{
             .topology = vk::PrimitiveTopology::eTriangleList
