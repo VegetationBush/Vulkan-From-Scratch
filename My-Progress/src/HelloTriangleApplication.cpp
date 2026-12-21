@@ -146,6 +146,8 @@ class HelloTriangleApplication {
     vk::raii::CommandPool commandPool = nullptr;
     std::vector<vk::raii::CommandBuffer> commandBuffers;
 
+    bool framebufferResized =
+        false; // explicit flag that triggers swapchain resizing
     uint32_t frameIndex = 0;
 
     vk::raii::SwapchainKHR swapChain =
@@ -665,11 +667,24 @@ class HelloTriangleApplication {
         if (fenceResult != vk::Result::eSuccess) {
             throw std::runtime_error("failed to wait for fence!");
         }
-        device.resetFences(*inFlightFences[frameIndex]);
 
         auto [result, imageIndex] = swapChain.acquireNextImage(
             UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr
         );
+
+
+        if (result != vk::Result::eSuccess &&
+            result != vk::Result::eSuboptimalKHR) {
+            assert(
+                result == vk::Result::eTimeout ||
+                result == vk::Result::eNotReady
+            );
+            throw std::runtime_error("failed to acquire swap chain image!");
+        }
+
+        // ONLY RESET FENCES IF WORK IS DONE to prevent deadlock
+        device.resetFences(*inFlightFences[frameIndex]);
+
         recordCommandBuffer(imageIndex);
         queue.waitIdle();
 
@@ -698,6 +713,17 @@ class HelloTriangleApplication {
         result = queue.presentKHR(presentInfoKHR);
 
         frameIndex = (frameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
+
+        /*
+            the swapchain is recreated AFTER presentation to ensure that the semaphore to
+            be signaled "presentCompleteSemaphores[frameIndex]" when using acquireNextImage is
+            properly consumed
+        */
+        if (result == vk::Result::eErrorOutOfDateKHR || framebufferResized) {
+            framebufferResized = false;
+            recreateSwapChain();
+            return;
+        }
     }
 
     [[nodiscard]] vk::raii::ShaderModule
@@ -961,19 +987,59 @@ class HelloTriangleApplication {
         }
     }
 
+    void cleanupSwapChain() {
+        swapChainImages.clear();
+        swapChainImageViews.clear();
+        swapChain = nullptr;
+    }
+    void recreateSwapChain() {
+
+        // defer swapchain recreation until the window isn't minimized
+        int width = 0, height = 0;
+        glfwGetFramebufferSize(window, &width, &height);
+        while ((width == 0 || height == 0) && !glfwWindowShouldClose(window)) {
+            glfwGetFramebufferSize(window, &width, &height);
+            glfwWaitEvents();
+        }
+
+        // final check to ensure window is still valid
+        if (glfwWindowShouldClose(window)) {
+            return;
+        }
+        // wait until the device is idle; should not be touching resources
+        // currently being used
+        device.waitIdle();
+
+        cleanupSwapChain();
+
+        createSwapChain();
+        createImageViews();
+    }
+
     void initWindow() {
         // GLFW was originally designed to create an OpenGL context, tell it
         // not to with a window hint
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
-        // Window resizing needs special handling; disable now for
-        // simplicity
-        glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
         constexpr uint32_t WIDTH = 800;
         constexpr uint32_t HEIGHT = 600;
 
         window = glfwCreateWindow(WIDTH, HEIGHT, "Vulkan", nullptr, nullptr);
+        glfwSetWindowUserPointer(window, this);
+        glfwSetFramebufferSizeCallback(window, framebufferResizeCallback);
+    }
+
+    static void
+    framebufferResizeCallback(GLFWwindow *window, int width, int height) {
+        auto app = reinterpret_cast<HelloTriangleApplication *>(
+            glfwGetWindowUserPointer(
+                window
+            ) // a point to the current HelloTriangleApplication, set from
+              // glfwSetWindowUserPointer
+        );
+        app->framebufferResized = true;
     }
 
     void initVulkan() {
@@ -1001,8 +1067,8 @@ class HelloTriangleApplication {
 
         device.waitIdle();
     }
-    
-    void cleanup() {}
+
+    void cleanup() { cleanupSwapChain(); }
 };
 
 int main() {

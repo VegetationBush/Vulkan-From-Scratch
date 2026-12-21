@@ -1,15 +1,22 @@
+
 {
     "configurations": [
         {
             "name": "MSVC",
             "includePath": [
-                "${workspaceFolder}/**",
+                "${workspaceFolder}/My-Progress/src",
                 "${env:VULKAN_SDK}/Include",
                 "C:/Libraries/glfw-3.5.1.bin.WIN64/include"
             ],
             "defines": [
                 "VK_USE_PLATFORM_WIN32_KHR"
             ],
+            "browse": {
+                "path": [
+                    "${workspaceFolder}/My-Progress/src"
+                ],
+                "limitSymbolsToIncludedHeaders": true
+            },
             "compilerPath": "cl.exe",
             "cStandard": "c17",
             "cppStandard": "c++20",
