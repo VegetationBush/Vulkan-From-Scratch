@@ -1,0 +1,16 @@
+
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug Vulkan app",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/My-Progress/build/Debug/app.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/My-Progress/build/Debug",
+            "stopAtEntry": true,
+            "console": "integratedTerminal"
+        }
+    ]
+}

@@ -2,18 +2,35 @@ param(
     [bool]$EnableOptimizations = $false
 )
 
-if ($EnableOptimizations) {
-    cmake --preset default -DDEBUG_OPTIMIZATIONS=ON
+$buildDir = Join-Path $PSScriptRoot "build"
+$stalePaths = @(
+    (Join-Path $buildDir "CMakeCache.txt"),
+    (Join-Path $buildDir "CMakeFiles"),
+    (Join-Path $buildDir "_deps/glfw-subbuild"),
+    (Join-Path $buildDir "_deps/glfw-build")
+)
+
+foreach ($path in $stalePaths) {
+    if (Test-Path -LiteralPath $path) {
+        Remove-Item -LiteralPath $path -Recurse -Force
+    }
 }
-else {
-    cmake --preset default -DDEBUG_OPTIMIZATIONS=OFF
+
+$optimizationValue = if ($EnableOptimizations) { "ON" } else { "OFF" }
+cmake --preset default "-DDEBUG_OPTIMIZATIONS=$optimizationValue"
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
 }
 
 cmake --build --preset debug
+if ($LASTEXITCODE -ne 0) {
+    exit $LASTEXITCODE
+}
 
-Push-Location ./build/Debug
+Push-Location (Join-Path $buildDir "Debug")
 try {
-    ./app.exe
+    & (Join-Path $buildDir "Debug/app.exe")
+    exit $LASTEXITCODE
 }
 finally {
     Pop-Location   # return to the original directory afterwards

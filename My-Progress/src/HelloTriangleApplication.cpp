@@ -9,6 +9,7 @@ import vulkan_hpp;
 
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include <filesystem>
 
 #define GLFW_EXPOSE_NATIVE_WIN32 // tells GLFW's native header to expose its
                                  // Win32-specific API
@@ -118,8 +119,10 @@ struct Vertex {
 
 const std::vector<Vertex> vertices = {{{0.0f, -0.5f}, {1.0f, 0.0f, 0.0f}},
                                       {{0.5f, 0.5f}, {0.0f, 1.0f, 0.0f}},
-                                      {{-0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}}};
+                                      {{-0.5f, 0.5f}, {1.0f, 0.0f, 1.0f}}};
 static std::vector<char> readFile(const std::string &filename) {
+    const auto path = std::filesystem::absolute(filename);
+    
     std::ifstream file(filename, std::ios::ate | std::ios::binary);
 
     if (!file.is_open()) {
@@ -172,6 +175,8 @@ class HelloTriangleApplication {
     uint32_t queueIndex = ~0;
     vk::raii::CommandPool commandPool = nullptr;
     std::vector<vk::raii::CommandBuffer> commandBuffers;
+    vk::raii::Buffer vertexBuffer = nullptr;
+    vk::raii::DeviceMemory vertexBufferMemory = nullptr;
 
     bool framebufferResized =
         false; // explicit flag that triggers swapchain resizing
@@ -698,7 +703,7 @@ class HelloTriangleApplication {
         auto [result, imageIndex] = swapChain.acquireNextImage(
             UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr
         );
-        
+
         if (result != vk::Result::eSuccess &&
             result != vk::Result::eSuboptimalKHR) {
             assert(
@@ -984,7 +989,10 @@ class HelloTriangleApplication {
             0, vk::Rect2D(vk::Offset2D(0, 0), swapChainExtent)
         );
 
-        commandBuffers[frameIndex].draw(3, 1, 0, 0);
+        commandBuffers[frameIndex].bindVertexBuffers(0, *vertexBuffer, {0});
+        commandBuffers[frameIndex].draw(
+            static_cast<uint32_t>(vertices.size()), 1, 0, 0
+        );
 
         // End rendering
         commandBuffers[frameIndex].endRendering();
@@ -1065,6 +1073,50 @@ class HelloTriangleApplication {
         glfwSetFramebufferSizeCallback(window, framebufferResizeCallback);
     }
 
+    // returns the index of the first memory type in "typeFilter" that exists
+    // and supports "properties"
+    uint32_t
+    findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags properties) {
+        vk::PhysicalDeviceMemoryProperties memProperties =
+            physicalDevice.getMemoryProperties();
+        for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
+            if ((typeFilter & (1 << i)) &&
+                (memProperties.memoryTypes[i].propertyFlags & properties) ==
+                    properties) {
+                return i;
+            }
+        }
+
+        throw std::runtime_error("failed to find suitable memory type!");
+    }
+    void createVertexBuffer() {
+        vk::BufferCreateInfo bufferInfo{
+            .size = sizeof(vertices[0]) * vertices.size(),
+            .usage = vk::BufferUsageFlagBits::eVertexBuffer,
+            .sharingMode = vk::SharingMode::eExclusive
+        };
+        vertexBuffer = vk::raii::Buffer(device, bufferInfo);
+
+        vk::MemoryRequirements memRequirements =
+            vertexBuffer.getMemoryRequirements();
+
+        vk::MemoryAllocateInfo memoryAllocateInfo{
+            .allocationSize = memRequirements.size,
+            .memoryTypeIndex = findMemoryType(
+                memRequirements.memoryTypeBits,
+                vk::MemoryPropertyFlagBits::eHostVisible |
+                    vk::MemoryPropertyFlagBits::eHostCoherent
+            )
+        };
+
+        vertexBufferMemory = vk::raii::DeviceMemory(device, memoryAllocateInfo);
+        vertexBuffer.bindMemory(*vertexBufferMemory, 0);
+
+        void *data = vertexBufferMemory.mapMemory(0, bufferInfo.size);
+        memcpy(data, vertices.data(), bufferInfo.size);
+        vertexBufferMemory.unmapMemory();
+    }
+
     static void
     framebufferResizeCallback(GLFWwindow *window, int width, int height) {
         auto app = reinterpret_cast<HelloTriangleApplication *>(
@@ -1078,16 +1130,17 @@ class HelloTriangleApplication {
 
     void initVulkan() {
         createInstance();
-        setupDebugMessenger();
-        createSurface();
-        pickPhysicalDevice();
-        createLogicalDevice();
-        createSwapChain();
-        createImageViews();
-        createGraphicsPipeline();
-        createCommandPool();
-        createCommandBuffers();
-        createSyncObjects();
+		setupDebugMessenger();
+		createSurface();
+		pickPhysicalDevice();
+		createLogicalDevice();
+		createSwapChain();
+		createImageViews();
+		createGraphicsPipeline();
+		createCommandPool();
+		createVertexBuffer();
+		createCommandBuffers();
+		createSyncObjects();
     }
 
     void mainLoop() {
