@@ -1,13 +1,15 @@
+# I have NO IDEA how to use cmake
+# I tried making the paths to directories and libraries more dynamic, but that was too hard
+# So... they're hardcoded instead
+
 cmake_minimum_required(VERSION 3.23)
 
 project(HelloTriangleApplication LANGUAGES CXX)
 
 add_executable(app src/HelloTriangleApplication.cpp)
-
-find_package(Vulkan REQUIRED)
-
 target_compile_features(app PRIVATE cxx_std_20)
 
+# hardcoded 😔
 target_include_directories(app PRIVATE
     "C:/VulkanSDK/1.4.363.1/Include"
     "C:/Libraries/glfw-3.5.1.bin.WIN64/include"
@@ -19,6 +21,8 @@ target_link_libraries(app PRIVATE
 )
 
 # Slang shader compilation
+
+# find the slangc compiler executable (also hardcoded... 😭)
 find_program(SLANGC_EXECUTABLE
     NAMES slangc
     PATHS "C:/VulkanSDK/1.4.363.1/Bin"
