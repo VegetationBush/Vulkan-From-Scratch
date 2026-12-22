@@ -122,7 +122,7 @@ const std::vector<Vertex> vertices = {{{0.0f, -0.5f}, {1.0f, 0.0f, 0.0f}},
                                       {{-0.5f, 0.5f}, {1.0f, 0.0f, 1.0f}}};
 static std::vector<char> readFile(const std::string &filename) {
     const auto path = std::filesystem::absolute(filename);
-    
+
     std::ifstream file(filename, std::ios::ate | std::ios::binary);
 
     if (!file.is_open()) {
@@ -365,7 +365,7 @@ class HelloTriangleApplication {
         }
         if (queueIndex == ~0) {
             throw std::runtime_error(
-                "Could not find a queue for wwwwgraphics and present -> "
+                "Could not find a queue for graphics and present -> "
                 "terminating"
             );
         }
@@ -1089,32 +1089,82 @@ class HelloTriangleApplication {
 
         throw std::runtime_error("failed to find suitable memory type!");
     }
-    void createVertexBuffer() {
-        vk::BufferCreateInfo bufferInfo{
-            .size = sizeof(vertices[0]) * vertices.size(),
-            .usage = vk::BufferUsageFlagBits::eVertexBuffer,
-            .sharingMode = vk::SharingMode::eExclusive
-        };
-        vertexBuffer = vk::raii::Buffer(device, bufferInfo);
 
-        vk::MemoryRequirements memRequirements =
-            vertexBuffer.getMemoryRequirements();
-
-        vk::MemoryAllocateInfo memoryAllocateInfo{
+    std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> createBuffer(
+        vk::DeviceSize size, vk::BufferUsageFlags usage,
+        vk::MemoryPropertyFlags properties
+    ) {
+        vk::BufferCreateInfo bufferInfo{.size = size,
+                                        .usage = usage,
+                                        .sharingMode =
+                                            vk::SharingMode::eExclusive};
+        vk::raii::Buffer buffer = vk::raii::Buffer(device, bufferInfo);
+        vk::MemoryRequirements memRequirements = buffer.getMemoryRequirements();
+        vk::MemoryAllocateInfo allocInfo{
             .allocationSize = memRequirements.size,
-            .memoryTypeIndex = findMemoryType(
-                memRequirements.memoryTypeBits,
-                vk::MemoryPropertyFlagBits::eHostVisible |
-                    vk::MemoryPropertyFlagBits::eHostCoherent
-            )
+            .memoryTypeIndex =
+                findMemoryType(memRequirements.memoryTypeBits, properties)
         };
+        vk::raii::DeviceMemory bufferMemory =
+            vk::raii::DeviceMemory(device, allocInfo);
+        buffer.bindMemory(*bufferMemory, 0);
+        return {std::move(buffer), std::move(bufferMemory)};
+    }
 
-        vertexBufferMemory = vk::raii::DeviceMemory(device, memoryAllocateInfo);
-        vertexBuffer.bindMemory(*vertexBufferMemory, 0);
+    void copyBuffer(
+        vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer,
+        vk::DeviceSize size
+    ) {
+        vk::CommandBufferAllocateInfo allocInfo{
+            .commandPool = commandPool,
+            .level = vk::CommandBufferLevel::ePrimary,
+            .commandBufferCount = 1
+        };
+        vk::raii::CommandBuffer commandCopyBuffer =
+            std::move(device.allocateCommandBuffers(allocInfo).front());
+        commandCopyBuffer.begin(
+            {.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit}
+        );
+        commandCopyBuffer.copyBuffer(
+            *srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size)
+        );
+        commandCopyBuffer.end();
 
-        void *data = vertexBufferMemory.mapMemory(0, bufferInfo.size);
-        memcpy(data, vertices.data(), bufferInfo.size);
-        vertexBufferMemory.unmapMemory();
+        queue.submit(
+            vk::SubmitInfo{.commandBufferCount = 1,
+                           .pCommandBuffers = &*commandCopyBuffer},
+            nullptr
+        );
+        queue.waitIdle();
+    }
+    void createVertexBuffer() {
+        vk::DeviceSize bufferSize = sizeof(vertices[0]) * vertices.size();
+
+        auto [stagingBuffer, stagingBufferMemory] = createBuffer(
+            bufferSize,
+            vk::BufferUsageFlagBits::eTransferSrc, // the staging buffer
+                                                   // functions as a transfer
+                                                   // origin
+            vk::MemoryPropertyFlagBits::eHostVisible | // the staging buffer is
+                                                       // visible to the host
+                vk::MemoryPropertyFlagBits::
+                    eHostCoherent // the staging buffer is visible to the host
+        );
+
+        void *dataStaging = stagingBufferMemory.mapMemory(0, bufferSize);
+        memcpy(dataStaging, vertices.data(), bufferSize);
+        stagingBufferMemory.unmapMemory();
+
+        std::tie(vertexBuffer, vertexBufferMemory) = createBuffer(
+            bufferSize,
+            vk::BufferUsageFlagBits::eVertexBuffer |   // the vertex buffer
+                vk::BufferUsageFlagBits::eTransferDst, // the vertex buffer
+                                                       // accepts data transfer
+            vk::MemoryPropertyFlagBits::eDeviceLocal   // the vertex buffer is
+                                                       // local to the gpu
+        );
+
+        copyBuffer(stagingBuffer, vertexBuffer, bufferSize);
     }
 
     static void
@@ -1130,17 +1180,17 @@ class HelloTriangleApplication {
 
     void initVulkan() {
         createInstance();
-		setupDebugMessenger();
-		createSurface();
-		pickPhysicalDevice();
-		createLogicalDevice();
-		createSwapChain();
-		createImageViews();
-		createGraphicsPipeline();
-		createCommandPool();
-		createVertexBuffer();
-		createCommandBuffers();
-		createSyncObjects();
+        setupDebugMessenger();
+        createSurface();
+        pickPhysicalDevice();
+        createLogicalDevice();
+        createSwapChain();
+        createImageViews();
+        createGraphicsPipeline();
+        createCommandPool();
+        createVertexBuffer();
+        createCommandBuffers();
+        createSyncObjects();
     }
 
     void mainLoop() {
