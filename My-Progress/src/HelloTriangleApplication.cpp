@@ -1014,7 +1014,9 @@ class HelloTriangleApplication {
         );
 
         commandBuffers[frameIndex].bindVertexBuffers(0, *vertexBuffer, {0});
-        commandBuffers[frameIndex].bindIndexBuffer(*indexBuffer, 0, vk::IndexType::eUint16);
+        commandBuffers[frameIndex].bindIndexBuffer(
+            *indexBuffer, 0, vk::IndexType::eUint16
+        );
         commandBuffers[frameIndex].drawIndexed(
             static_cast<uint32_t>(indices.size()), 1, 0, 0, 0
         );
@@ -1265,11 +1267,9 @@ class HelloTriangleApplication {
     void createIndexBuffer() {
         vk::DeviceSize bufferSize = sizeof(indices[0]) * indices.size();
         auto [stagingBuffer, stagingBufferMemory] = createBuffer(
-            bufferSize,
-            vk::BufferUsageFlagBits::eTransferSrc,
+            bufferSize, vk::BufferUsageFlagBits::eTransferSrc,
             vk::MemoryPropertyFlagBits::eHostVisible |
-                vk::MemoryPropertyFlagBits::
-                    eHostCoherent
+                vk::MemoryPropertyFlagBits::eHostCoherent
         );
 
         void *dataStaging = stagingBufferMemory.mapMemory(0, bufferSize);
