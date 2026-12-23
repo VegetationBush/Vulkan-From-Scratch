@@ -117,9 +117,12 @@ struct Vertex {
     }
 };
 
-const std::vector<Vertex> vertices = {{{0.0f, -0.5f}, {1.0f, 0.0f, 0.0f}},
-                                      {{0.5f, 0.5f}, {0.0f, 1.0f, 0.0f}},
-                                      {{-0.5f, 0.5f}, {1.0f, 0.0f, 1.0f}}};
+const std::vector<Vertex> vertices = {{{-0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}},
+                                      {{0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}},
+                                      {{0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}},
+                                      {{-0.5f, 0.5f}, {1.0f, 1.0f, 1.0f}}};
+const std::vector<uint16_t> indices = {0, 1, 2, 2, 3, 0};
+
 static std::vector<char> readFile(const std::string &filename) {
     const auto path = std::filesystem::absolute(filename);
 
@@ -212,8 +215,11 @@ class HelloTriangleApplication {
     uint32_t queueIndex = ~0;
     vk::raii::CommandPool commandPool = nullptr;
     std::vector<vk::raii::CommandBuffer> commandBuffers;
+
     vk::raii::Buffer vertexBuffer = nullptr;
     vk::raii::DeviceMemory vertexBufferMemory = nullptr;
+    vk::raii::Buffer indexBuffer = nullptr;
+    vk::raii::DeviceMemory indexBufferMemory = nullptr;
 
     bool framebufferResized =
         false; // explicit flag that triggers swapchain resizing
@@ -1008,8 +1014,9 @@ class HelloTriangleApplication {
         );
 
         commandBuffers[frameIndex].bindVertexBuffers(0, *vertexBuffer, {0});
-        commandBuffers[frameIndex].draw(
-            static_cast<uint32_t>(vertices.size()), 1, 0, 0
+        commandBuffers[frameIndex].bindIndexBuffer(*indexBuffer, 0, vk::IndexType::eUint16);
+        commandBuffers[frameIndex].drawIndexed(
+            static_cast<uint32_t>(indices.size()), 1, 0, 0, 0
         );
 
         // End rendering
@@ -1255,6 +1262,29 @@ class HelloTriangleApplication {
         // buffer (which is local to the device)
         copyBuffer(stagingBuffer, vertexBuffer, bufferSize);
     }
+    void createIndexBuffer() {
+        vk::DeviceSize bufferSize = sizeof(indices[0]) * indices.size();
+        auto [stagingBuffer, stagingBufferMemory] = createBuffer(
+            bufferSize,
+            vk::BufferUsageFlagBits::eTransferSrc,
+            vk::MemoryPropertyFlagBits::eHostVisible |
+                vk::MemoryPropertyFlagBits::
+                    eHostCoherent
+        );
+
+        void *dataStaging = stagingBufferMemory.mapMemory(0, bufferSize);
+        memcpy(dataStaging, indices.data(), bufferSize);
+        stagingBufferMemory.unmapMemory();
+
+        std::tie(indexBuffer, indexBufferMemory) = createBuffer(
+            bufferSize,
+            vk::BufferUsageFlagBits::eIndexBuffer |
+                vk::BufferUsageFlagBits::eTransferDst,
+            vk::MemoryPropertyFlagBits::eDeviceLocal
+        );
+
+        copyBuffer(stagingBuffer, indexBuffer, bufferSize);
+    }
 
     static void
     framebufferResizeCallback(GLFWwindow *window, int width, int height) {
@@ -1278,6 +1308,7 @@ class HelloTriangleApplication {
         createGraphicsPipeline();
         createCommandPool();
         createVertexBuffer();
+        createIndexBuffer();
         createCommandBuffers();
         createSyncObjects();
     }
