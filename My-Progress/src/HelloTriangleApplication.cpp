@@ -138,6 +138,43 @@ static std::vector<char> readFile(const std::string &filename) {
     return buffer;
 }
 
+/*
+    Instance extensions are optional features that extend the Vulkan API at
+    the instance level. Essentially, they let you enable functionality in
+    various places.
+*/
+std::vector<const char *> getRequiredInstanceExtensions() {
+    uint32_t glfwExtensionCount = 0;
+    auto glfwExtensions =
+        glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
+
+    /*
+        Range Constructor
+        Constructs a vector from a range of iterators [first, last).
+
+        std::vector<int> v(arr, arr + n);
+
+        Explanation:
+        GlfwExtensions is a `const char**` ("array" of `const char*`), pointing
+       to the first element (e.g., memory location 0).
+
+        The array ends at memory location `glfwExtensions + glfwExtensionCount`
+       (e.g., 0 + glfwExtensionCount).
+    */
+    std::vector extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
+
+    if (enableValidationLayers) {
+        /*
+            "push_back" appends to the end of the array
+            vk::EXTDebugUtilsExtensionName is just a macro that expands to
+            "VK_EXT_debug_utils", preventing spelling errors
+        */
+        extensions.push_back(vk::EXTDebugUtilsExtensionName);
+    }
+
+    return extensions;
+}
+
 constexpr int MAX_FRAMES_IN_FLIGHT = 2;
 
 class HelloTriangleApplication {
@@ -200,45 +237,6 @@ class HelloTriangleApplication {
     std::vector<vk::raii::Semaphore> renderFinishedSemaphores;
     std::vector<vk::raii::Fence> inFlightFences;
 
-    /*
-        Instance extensions are optional features that extend the Vulkan API at
-        the instance level. Essentially, they let you enable functionality in
-        various places.
-    */
-    std::vector<const char *> getRequiredInstanceExtensions() {
-        uint32_t glfwExtensionCount = 0;
-        auto glfwExtensions =
-            glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-
-        /*
-            Range Constructor
-            Constructs a vector from a range of iterators [first, last).
-
-            std::vector<int> v(arr, arr + n);
-
-            Explanation:
-            GlfwExtensions is a `const char**` ("array" of `const char*`),
-           pointing to the first element (e.g., memory location 0).
-
-            The array ends at memory location `glfwExtensions +
-           glfwExtensionCount` (e.g., 0 + glfwExtensionCount).
-        */
-        std::vector extensions(
-            glfwExtensions, glfwExtensions + glfwExtensionCount
-        );
-
-        if (enableValidationLayers) {
-            /*
-                "push_back" appends to the end of the array
-                vk::EXTDebugUtilsExtensionName is just a macro that expands to
-                "VK_EXT_debug_utils", preventing spelling errors
-            */
-            extensions.push_back(vk::EXTDebugUtilsExtensionName);
-        }
-
-        return extensions;
-    }
-
     void createInstance() {
         constexpr vk::ApplicationInfo appInfo{
             .pApplicationName = "Hello Triangle",
@@ -269,6 +267,9 @@ class HelloTriangleApplication {
                 );
             }
         );
+
+        // unsupportedPropertyIt will equal to requiredExtensions.end() if
+        // nothing is found since it exhausted all options
         if (unsupportedPropertyIt != requiredExtensions.end()) {
             throw std::runtime_error(
                 "Required extension not supported: " +
@@ -277,7 +278,9 @@ class HelloTriangleApplication {
         }
 
         const std::vector<char const *> validationLayers = {
-            "VK_LAYER_KHRONOS_validation"
+            "VK_LAYER_KHRONOS_validation" // checks API misuse, invalid
+                                          // parameters, synchronization errors,
+                                          // resource lifetime issues, and more.
         };
 
         // Get the required layers
@@ -308,7 +311,7 @@ class HelloTriangleApplication {
         }
 
         vk::InstanceCreateInfo createInfo{
-            .pApplicationInfo = &appInfo,
+            .pApplicationInfo = &appInfo, // application info
             .enabledLayerCount = static_cast<uint32_t>(requiredLayers.size()),
             .ppEnabledLayerNames = requiredLayers.data(),
             .enabledExtensionCount =
@@ -686,13 +689,15 @@ class HelloTriangleApplication {
         vk::DebugUtilsMessengerCreateInfoEXT createInfo{
             .messageSeverity = severityFlags,
             .messageType = messageTypeFlags,
-            .pfnUserCallback = &debugCallback
+            .pfnUserCallback = &debugCallback,
         };
 
         debugMessenger = vk::raii::DebugUtilsMessengerEXT(instance, createInfo);
     }
 
     void drawFrame() {
+
+        // wait for the fence; swapchain image is still in use
         auto fenceResult = device.waitForFences(
             *inFlightFences[frameIndex], vk::True, UINT64_MAX
         );
@@ -700,10 +705,13 @@ class HelloTriangleApplication {
             throw std::runtime_error("failed to wait for fence!");
         }
 
+        // acquire the next available swapchain image
         auto [result, imageIndex] = swapChain.acquireNextImage(
             UINT64_MAX, *presentCompleteSemaphores[frameIndex], nullptr
         );
 
+        // if acquisition failed and it isn't because of suboptimal surface
+        // configuration, throw
         if (result != vk::Result::eSuccess &&
             result != vk::Result::eSuboptimalKHR) {
             assert(
@@ -713,7 +721,7 @@ class HelloTriangleApplication {
             throw std::runtime_error("failed to acquire swap chain image!");
         }
 
-        // ONLY RESET FENCES IF WORK IS DONE to prevent deadlock
+        // THE FENCE ONLY RESETS IF WORK IS DONE to prevent deadlock
         device.resetFences(*inFlightFences[frameIndex]);
 
         recordCommandBuffer(imageIndex);
@@ -957,9 +965,19 @@ class HelloTriangleApplication {
         vk::ClearValue clearColor = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
         vk::RenderingAttachmentInfo attachmentInfo = {
             .imageView = swapChainImageViews[imageIndex],
-            .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,
-            .loadOp = vk::AttachmentLoadOp::eClear,
-            .storeOp = vk::AttachmentStoreOp::eStore,
+            .imageLayout = vk::ImageLayout::
+                eColorAttachmentOptimal, // an image is arranged for efficient
+                                         // use as a color attachment during
+                                         // rendering
+            .loadOp = vk::AttachmentLoadOp::
+                eClear, // clear the attachment to a specified value at the
+                        // beginning of a rendering pass (cleared to the value
+                        // of .clearValue)
+            .storeOp = vk::AttachmentStoreOp::
+                eStore, // specifies that the resulting image should be stored
+                        // after the render pass (required since the image must
+                        // be there when it is presented, which comes after the
+                        // render pass)
             .clearValue = clearColor
         };
 
@@ -1015,6 +1033,8 @@ class HelloTriangleApplication {
             renderFinishedSemaphores.empty() && inFlightFences.empty()
         );
 
+        // create render semaphores, present semaphores, and swapchain image
+        // fences relative to the number of frames in flgith
         for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
             presentCompleteSemaphores.emplace_back(
                 device, vk::SemaphoreCreateInfo()
@@ -1024,6 +1044,8 @@ class HelloTriangleApplication {
             );
             inFlightFences.emplace_back(
                 device,
+
+                // initial state is signalled, meaning that the fence is free
                 vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}
             );
         }
@@ -1032,7 +1054,8 @@ class HelloTriangleApplication {
     void cleanupSwapChain() {
         swapChainImages.clear();
         swapChainImageViews.clear();
-        swapChain = nullptr;
+        swapChain = nullptr; // implicit vk::raii::Swapchain(nullptr) then move
+                             // operation
     }
     void recreateSwapChain() {
 
@@ -1059,29 +1082,59 @@ class HelloTriangleApplication {
     }
 
     void initWindow() {
-        // GLFW was originally designed to create an OpenGL context, tell it
-        // not to with a window hint
+        // GLFW was originally designed to create an OpenGL context, disable it
         glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
+        // allow the window to be resized
         glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE);
 
         constexpr uint32_t WIDTH = 800;
         constexpr uint32_t HEIGHT = 600;
 
         window = glfwCreateWindow(WIDTH, HEIGHT, "Vulkan", nullptr, nullptr);
+
+        // internally attaches "this" to window; useful for callbacks that pass
+        // in "window" but you also need access to "this"
         glfwSetWindowUserPointer(window, this);
+
+        // runs a callback when the window is resized
         glfwSetFramebufferSizeCallback(window, framebufferResizeCallback);
     }
 
-    // returns the index of the first memory type in "typeFilter" that exists
-    // and supports "properties"
+    /*
+        Returns the index of the first memory type that is allowed by typeFilter
+        and has at least all the flags in properties (extra flags are fine).
+
+        A memory "type" is not actually a type; think "memory option". Each one
+        has a set of property flags and a heap (e.g. VRAM or system RAM).
+
+        typeFilter comes from memoryTypeBits: bit i is set if the resource
+        can use memory type i.
+
+        Example:
+        type 0: DeviceLocal                  (VRAM heap)
+        type 1: HostVisible | HostCoherent   (RAM heap)
+        type 2: HostVisible                  (RAM heap)
+
+        typeFilter = 0b0101 (driver says types 0 and 2 are allowed, but type 1
+       is not) properties = HostVisible
+
+        Result: 3. Explanation:
+        - type 0 is not allowed, it does not have "HostVisible"
+        - type 1 is not allowed, it does not exist in the type filter
+        - type 2 is allowed, it passes the filter and contains "HostVisible"
+    */
     uint32_t
     findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags properties) {
         vk::PhysicalDeviceMemoryProperties memProperties =
             physicalDevice.getMemoryProperties();
         for (uint32_t i = 0; i < memProperties.memoryTypeCount; i++) {
-            if ((typeFilter & (1 << i)) &&
-                (memProperties.memoryTypes[i].propertyFlags & properties) ==
+            if ((
+                    typeFilter & (1 << i)
+                ) && // is the memory type at this current index supported?
+                (memProperties.memoryTypes[i].propertyFlags &
+                 properties) == // if it is supported, does it also support the
+                                // properties needed?
                     properties) {
                 return i;
             }
@@ -1094,48 +1147,75 @@ class HelloTriangleApplication {
         vk::DeviceSize size, vk::BufferUsageFlags usage,
         vk::MemoryPropertyFlags properties
     ) {
-        vk::BufferCreateInfo bufferInfo{.size = size,
-                                        .usage = usage,
-                                        .sharingMode =
-                                            vk::SharingMode::eExclusive};
-        vk::raii::Buffer buffer = vk::raii::Buffer(device, bufferInfo);
+        vk::BufferCreateInfo bufferInfo{
+            .size = size,
+            .usage = usage,
+            .sharingMode =
+                vk::SharingMode::eExclusive // owned by a single queue family
+        };
+        vk::raii::Buffer buffer = vk::raii::Buffer(
+            device, bufferInfo
+        ); // creates the buffer object but does not allocate any memory
         vk::MemoryRequirements memRequirements = buffer.getMemoryRequirements();
         vk::MemoryAllocateInfo allocInfo{
             .allocationSize = memRequirements.size,
-            .memoryTypeIndex =
-                findMemoryType(memRequirements.memoryTypeBits, properties)
+            .memoryTypeIndex = // the index of the memory type that satisfies
+                               // requirements
+            findMemoryType(memRequirements.memoryTypeBits, properties)
         };
+
+        // allocates the actual memory
         vk::raii::DeviceMemory bufferMemory =
             vk::raii::DeviceMemory(device, allocInfo);
-        buffer.bindMemory(*bufferMemory, 0);
+        buffer.bindMemory(
+            *bufferMemory, 0
+        ); // Associate buffer with the allocated memory at offset 0. The reason
+           // "bindMemory" is a separate step is to enable one allocation to be
+           // used by multiple buffers (for example, buffer1 with offset 0,
+           // buffer 2 of offset 64, etc., provided memory requirements and
+           // alignment are saisfied).
+           //
+           // We are only allocating one buffer to the
+           // memory for now, so this only happens once
+
         return {std::move(buffer), std::move(bufferMemory)};
     }
 
+    // copies src buffer into dst buffer by creating a third intermediary buffer
+    // that submits a buffer copy command to be executed in the gpu
     void copyBuffer(
         vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer,
         vk::DeviceSize size
     ) {
         vk::CommandBufferAllocateInfo allocInfo{
             .commandPool = commandPool,
-            .level = vk::CommandBufferLevel::ePrimary,
+            .level = vk::CommandBufferLevel::
+                ePrimary, // ePrimary means commands can be submitted directly
+                          // to the queue. eSecondary means that it cannot be
+                          // submitted directly to the queue, but rather, has to
+                          // be called from a primary.
             .commandBufferCount = 1
         };
-        vk::raii::CommandBuffer commandCopyBuffer =
-            std::move(device.allocateCommandBuffers(allocInfo).front());
-        commandCopyBuffer.begin(
+        vk::raii::CommandBuffer commandCopyBuffer = std::move(
+            device.allocateCommandBuffers(allocInfo).front()
+        ); // allocates the number of command buffers specified in
+           // "commandBufferCount" (which is 1 in this case). We don't need the
+           // entire vector, so we just retrieve the first element from it
+        commandCopyBuffer.begin( // signals the start of command recording
             {.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit}
         );
-        commandCopyBuffer.copyBuffer(
+        commandCopyBuffer.copyBuffer( // instruction to copy src into dst
             *srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size)
         );
-        commandCopyBuffer.end();
+        commandCopyBuffer.end(); // signals the end of command recording
 
-        queue.submit(
+        queue.submit( // submits the work recorded in "commandCopyBuffer" to the gpu
             vk::SubmitInfo{.commandBufferCount = 1,
                            .pCommandBuffers = &*commandCopyBuffer},
             nullptr
         );
-        queue.waitIdle();
+        queue.waitIdle(); // waits until all previously submitted commands to
+                          // this queue is complete
     }
     void createVertexBuffer() {
         vk::DeviceSize bufferSize = sizeof(vertices[0]) * vertices.size();
@@ -1148,9 +1228,16 @@ class HelloTriangleApplication {
             vk::MemoryPropertyFlagBits::eHostVisible | // the staging buffer is
                                                        // visible to the host
                 vk::MemoryPropertyFlagBits::
-                    eHostCoherent // the staging buffer is visible to the host
+                    eHostCoherent // Host coherent means that CPU writes to a
+                                  // memory allocation become visible to the GPU
+                                  // without you having to explicitly flush
+                                  // those writes. If there is no host
+                                  // coherence, flushing makes host writes
+                                  // available to the device for non-coherent
+                                  // memory
         );
 
+        // map the memory to get a pointer to use memcpy on, then unmap
         void *dataStaging = stagingBufferMemory.mapMemory(0, bufferSize);
         memcpy(dataStaging, vertices.data(), bufferSize);
         stagingBufferMemory.unmapMemory();
@@ -1164,6 +1251,8 @@ class HelloTriangleApplication {
                                                        // local to the gpu
         );
 
+        // copy stagingBuffer (which is visible to the host) to the vertex
+        // buffer (which is local to the device)
         copyBuffer(stagingBuffer, vertexBuffer, bufferSize);
     }
 
