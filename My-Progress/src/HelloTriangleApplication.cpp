@@ -117,6 +117,12 @@ struct Vertex {
     }
 };
 
+struct UniformBufferObject {
+    glm::mat4 model;
+    glm::mat4 view;
+    glm::mat4 proj;
+};
+
 const std::vector<Vertex> vertices = {{{-0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}},
                                       {{0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}},
                                       {{0.5f, 0.5f}, {0.0f, 0.0f, 1.0f}},
@@ -208,6 +214,7 @@ class HelloTriangleApplication {
         nullptr; // Queue used to submit graphics/draw command buffers
     vk::raii::SurfaceKHR surface =
         nullptr; // Abstract window surface to present rendered images to
+    vk::raii::DescriptorSetLayout descriptorSetLayout = nullptr;
     vk::raii::PipelineLayout pipelineLayout =
         nullptr; // Describes descriptor sets and push constants used by the
                  // pipeline
@@ -220,6 +227,10 @@ class HelloTriangleApplication {
     vk::raii::DeviceMemory vertexBufferMemory = nullptr;
     vk::raii::Buffer indexBuffer = nullptr;
     vk::raii::DeviceMemory indexBufferMemory = nullptr;
+
+    std::vector<vk::raii::Buffer> uniformBuffers;
+    std::vector<vk::raii::DeviceMemory> uniformBuffersMemory;
+    std::vector<void *> uniformBuffersMapped; // mapped memory from "uniformBuffersMemory"
 
     bool framebufferResized =
         false; // explicit flag that triggers swapchain resizing
@@ -853,7 +864,9 @@ class HelloTriangleApplication {
         };
 
         vk::PipelineLayoutCreateInfo pipelineLayoutInfo{
-            .setLayoutCount = 0, .pushConstantRangeCount = 0
+            .setLayoutCount = 1,
+            .pSetLayouts = &*descriptorSetLayout,
+            .pushConstantRangeCount = 0
         };
 
         pipelineLayout = vk::raii::PipelineLayout(device, pipelineLayoutInfo);
@@ -1297,6 +1310,36 @@ class HelloTriangleApplication {
         app->framebufferResized = true;
     }
 
+    void createDescriptorSetLayout() {
+        vk::DescriptorSetLayoutBinding uboLayoutBinding{
+            .binding = 0,
+            .descriptorType = vk::DescriptorType::eUniformBuffer,
+            .descriptorCount = 1,
+            .stageFlags = vk::ShaderStageFlagBits::eVertex
+        };
+        vk::DescriptorSetLayoutCreateInfo layoutInfo{.bindingCount = 1,
+                                                     .pBindings =
+                                                         &uboLayoutBinding};
+        descriptorSetLayout = vk::raii::DescriptorSetLayout(device, layoutInfo);
+    }
+    void createUniformBuffers() {
+        for (size_t i = 0; i < MAX_FRAMES_IN_FLIGHT; i++) {
+            vk::DeviceSize bufferSize = sizeof(UniformBufferObject);
+            auto [buffer, bufferMem] = createBuffer(
+                bufferSize, vk::BufferUsageFlagBits::eUniformBuffer,
+                vk::MemoryPropertyFlagBits::eHostVisible |
+                    vk::MemoryPropertyFlagBits::eHostCoherent
+            );
+            uniformBuffers.emplace_back(std::move(buffer));
+            uniformBuffersMemory.emplace_back(std::move(bufferMem));
+
+            // store the mapped memory so data can be written into the mapped region later on
+            uniformBuffersMapped.emplace_back(
+                uniformBuffersMemory.back().mapMemory(0, bufferSize)
+            );
+        }
+    }
+
     void initVulkan() {
         createInstance();
         setupDebugMessenger();
@@ -1305,10 +1348,12 @@ class HelloTriangleApplication {
         createLogicalDevice();
         createSwapChain();
         createImageViews();
+        createDescriptorSetLayout();
         createGraphicsPipeline();
         createCommandPool();
         createVertexBuffer();
         createIndexBuffer();
+        createUniformBuffers();
         createCommandBuffers();
         createSyncObjects();
     }
