@@ -14,6 +14,7 @@ target_include_directories(app PRIVATE
     "C:/VulkanSDK/1.4.363.1/Include"
     "C:/Libraries/glfw-3.5.1.bin.WIN64/include"
     "C:/Libraries/glm"
+    "C:/Libraries/stb"
 )
 target_link_libraries(app PRIVATE
     "C:/VulkanSDK/1.4.363.1/Lib/vulkan-1.lib"
@@ -61,6 +62,14 @@ add_custom_command(TARGET app POST_BUILD
             "${SHADER_OUTPUT}"
             "$<TARGET_FILE_DIR:app>/shader.spv"
     VERBATIM
+)
+
+# copy the assets folder into the build directory
+add_custom_command(TARGET app POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/assets"
+        "$<TARGET_FILE_DIR:app>/assets"
+    COMMENT
 )
 
 # Optionally disable optimization in Debug builds (faster testing!)

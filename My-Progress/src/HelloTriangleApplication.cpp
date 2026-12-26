@@ -19,16 +19,19 @@ import vulkan_hpp;
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
-#include <filesystem>
-#include <chrono>
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+#include <algorithm>        // Necessary for std::clamp
 #include <array>
+#include <chrono>
+#include <cstdint>        // Necessary for uint32_t
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>        // Necessary for std::numeric_limits
 #include <stdexcept>
-#include <algorithm>        // Necessary for std::clamp
-#include <cstdint>          // Necessary for uint32_t
-#include <limits>           // Necessary for std::numeric_limits
 
 #ifdef NDEBUG
 constexpr bool enableValidationLayers = false;
@@ -212,6 +215,9 @@ class HelloTriangleApplication {
 	vk::raii::DeviceMemory vertexBufferMemory = nullptr;
 	vk::raii::Buffer       indexBuffer        = nullptr;
 	vk::raii::DeviceMemory indexBufferMemory  = nullptr;
+
+	vk::raii::Image        textureImage       = nullptr;
+	vk::raii::DeviceMemory textureImageMemory = nullptr;
 
 	/*
 	    Descriptor pools allocate descriptor sets defined by a descriptor set layout.
@@ -1078,36 +1084,40 @@ class HelloTriangleApplication {
 		return {std::move(buffer), std::move(bufferMemory)};
 	}
 
+	/*
+	    Creates a command buffer meant to be used once.
+	*/
+	vk::raii::CommandBuffer beginSingleTimeCommands() {
+		vk::CommandBufferAllocateInfo allocInfo{
+		    .commandPool = commandPool, .level = vk::CommandBufferLevel::ePrimary, .commandBufferCount = 1
+		};
+		vk::raii::CommandBuffer commandBuffer = std::move(vk::raii::CommandBuffers(device, allocInfo).front());
+
+		vk::CommandBufferBeginInfo beginInfo{.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit};
+		commandBuffer.begin(beginInfo);
+
+		return std::move(commandBuffer);
+	}
+
+	/*
+	    Dispatches the buffer meant to be used once.
+	*/
+	void endSingleTimeCommands(vk::raii::CommandBuffer &&commandBuffer) {
+		commandBuffer.end();
+
+		vk::SubmitInfo submitInfo{.commandBufferCount = 1, .pCommandBuffers = &*commandBuffer};
+		queue.submit(submitInfo, nullptr);
+		queue.waitIdle();
+	}
+
 	// copies src buffer into dst buffer by creating a third intermediary buffer
 	// that submits a buffer copy command to be executed in the gpu
 	void copyBuffer(vk::raii::Buffer &srcBuffer, vk::raii::Buffer &dstBuffer, vk::DeviceSize size) {
-		vk::CommandBufferAllocateInfo allocInfo{
-		    .commandPool = commandPool,
-		    .level = vk::CommandBufferLevel::ePrimary,        // ePrimary means commands can be submitted directly
-			                                                  // to the queue. eSecondary means that it cannot be
-			                                                  // submitted directly to the queue, but rather, has to
-			                                                  // be called from a primary.
-		    .commandBufferCount = 1
-		};
-		vk::raii::CommandBuffer commandCopyBuffer =
-		    std::move(device.allocateCommandBuffers(allocInfo)
-			              .front());        // allocates the number of command buffers specified in
-			                                // "commandBufferCount" (which is 1 in this case). We don't need the
-			                                // entire vector, so we just retrieve the first element from it
-		commandCopyBuffer.begin(            // signals the start of command recording
-		    {.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit});
-		commandCopyBuffer.copyBuffer(        // instruction to copy src into dst
-		    *srcBuffer,
-		    *dstBuffer,
-		    vk::BufferCopy(0, 0, size));
-		commandCopyBuffer.end();        // signals the end of command recording
-
-		queue.submit(        // submits the work recorded in "commandCopyBuffer" to the gpu
-		    vk::SubmitInfo{ .commandBufferCount = 1, .pCommandBuffers = &*commandCopyBuffer },
-		    nullptr);
-		queue.waitIdle();        // waits until all previously submitted commands to
-		                         // this queue is complete
+		vk::raii::CommandBuffer commandCopyBuffer = beginSingleTimeCommands();
+		commandCopyBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy{.size = size});
+		endSingleTimeCommands(std::move(commandCopyBuffer));
 	}
+
 	void createVertexBuffer() {
 		vk::DeviceSize bufferSize = sizeof(vertices[0]) * vertices.size();
 
@@ -1260,6 +1270,152 @@ class HelloTriangleApplication {
 		}
 	}
 
+	std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(
+	    uint32_t                width,
+	    uint32_t                height,
+	    vk::Format              format,
+	    vk::ImageTiling         tiling,
+	    vk::ImageUsageFlags     usage,
+	    vk::MemoryPropertyFlags properties) {
+		vk::ImageCreateInfo imageInfo{
+		    .imageType   = vk::ImageType::e2D,
+		    .format      = format,
+		    .extent      = {width, height, 1},
+		    .mipLevels   = 1,
+		    .arrayLayers = 1,
+		    .samples     = vk::SampleCountFlagBits::e1,
+		    .tiling      = tiling,
+		    .usage       = usage,
+		    .sharingMode = vk::SharingMode::eExclusive
+		};
+
+		vk::raii::Image image = vk::raii::Image(device, imageInfo);
+
+		vk::MemoryRequirements memRequirements = image.getMemoryRequirements();
+		vk::MemoryAllocateInfo allocInfo{
+		    .allocationSize  = memRequirements.size,
+		    .memoryTypeIndex = findMemoryType(memRequirements.memoryTypeBits, properties)
+		};
+		vk::raii::DeviceMemory imageMemory = vk::raii::DeviceMemory(device, allocInfo);
+		image.bindMemory(imageMemory, 0);
+
+		return {std::move(image), std::move(imageMemory)};
+	}
+
+	// loads an image, stages it, then copies the staging buffer to the gpu
+	void createTextureImage() {
+		int            texWidth, texHeight, texChannels;
+		stbi_uc       *pixels    = stbi_load("assets/texture.jpg", &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
+		vk::DeviceSize imageSize = texWidth * texHeight * 4;
+
+		if (!pixels) {
+			throw std::runtime_error("failed to load texture image!");
+		}
+
+		auto [stagingBuffer, stagingBufferMemory] = createBuffer(
+		    imageSize,
+		    vk::BufferUsageFlagBits::eTransferSrc,
+		    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+
+		void *data = stagingBufferMemory.mapMemory(0, imageSize);
+		memcpy(data, pixels, imageSize);
+		stagingBufferMemory.unmapMemory();
+
+		stbi_image_free(pixels);
+
+		std::tie(textureImage, textureImageMemory) = createImage(
+		    texWidth,
+		    texHeight,
+		    vk::Format::eR8G8B8A8Srgb,
+		    vk::ImageTiling::eOptimal,
+		    vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+		    vk::MemoryPropertyFlagBits::eDeviceLocal);
+
+		vk::raii::CommandBuffer commandBuffer = beginSingleTimeCommands();
+		transitionImageLayout(
+		    commandBuffer, textureImage, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
+		copyBufferToImage(
+		    commandBuffer,
+		    stagingBuffer,
+		    textureImage,
+		    static_cast<uint32_t>(texWidth),
+		    static_cast<uint32_t>(texHeight));
+		endSingleTimeCommands(std::move(commandBuffer));
+	}
+
+	void transitionImageLayout(
+	    vk::raii::CommandBuffer &commandBuffer,
+	    const vk::raii::Image   &image,
+	    vk::ImageLayout          oldLayout,
+	    vk::ImageLayout          newLayout) {
+		vk::ImageMemoryBarrier barrier{
+		    .oldLayout           = oldLayout,
+		    .newLayout           = newLayout,
+		    .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+		    .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+		    .image               = image,
+		    .subresourceRange    = {.aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1}
+		};
+
+		/*
+		    sourceStage			Which earlier work must finish first?
+		    srcAccessMask		Which writes from that work must be flushed (made available)?
+		    destinationStage	Which later work must wait?
+		    dstAccessMask		Which accesses must be able to see the result (made visible)?
+		*/
+		vk::PipelineStageFlags sourceStage;
+		vk::PipelineStageFlags destinationStage;
+		if (oldLayout == vk::ImageLayout::eUndefined && newLayout == vk::ImageLayout::eTransferDstOptimal) {
+			barrier.srcAccessMask = {};
+			barrier.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
+
+			sourceStage      = vk::PipelineStageFlagBits::eTopOfPipe;
+			destinationStage = vk::PipelineStageFlagBits::eTransfer;
+		} else if (
+		    oldLayout == vk::ImageLayout::eTransferDstOptimal && newLayout == vk::ImageLayout::eShaderReadOnlyOptimal) {
+			barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
+			barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+
+			sourceStage      = vk::PipelineStageFlagBits::eTransfer;
+			destinationStage = vk::PipelineStageFlagBits::eFragmentShader;
+		} else {
+			throw std::invalid_argument("unsupported layout transition!");
+		}
+
+		/*
+		    The first and second arguments for pipelineBarrier is 'sourceStage' (what we need to wait for) and
+		   'destinationStage' (what stage of the pipeline to resume). Intuitively, it may seem like 'sourceStage' is
+		   redundant, because graphics pipeline stages are linear, and so it may seem logical to assume that once it
+		   reaches a later stage, it's guranteed that a previous stage will be processed. This isn't true. A GPU
+		   distributes tasks, and some tasks may finish early and move on to the next stage.
+		 */
+		commandBuffer.pipelineBarrier(sourceStage, destinationStage, {}, {}, nullptr, barrier);
+	}
+
+	void copyBufferToImage(
+	    vk::raii::CommandBuffer &commandBuffer,
+	    const vk::raii::Buffer  &buffer,
+	    vk::raii::Image         &image,
+	    uint32_t                 width,
+	    uint32_t                 height) {
+		vk::BufferImageCopy region{
+		    .bufferOffset = 0,
+
+		    // Special case when bufferRowLength or bufferImageHeight are set to 0 (implies tight packing of the image
+		    // of that axis).
+		    // If it is non-zero, Vulkan skips the padding region. For example, if the bufferRowLength = 100, but the
+		    // image is only 64px long, Vulkan will skip the remaining 36 pixels when copying the image.
+		    .bufferRowLength   = 0,
+		    .bufferImageHeight = 0,
+
+		    .imageSubresource =
+		        {.aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1},
+		    .imageOffset = {0, 0, 0},
+		    .imageExtent = {width, height, 1}
+		};
+		commandBuffer.copyBufferToImage(buffer, image, vk::ImageLayout::eTransferDstOptimal, region);
+	}
+
 	void initVulkan() {
 		createInstance();
 		setupDebugMessenger();
@@ -1271,6 +1427,7 @@ class HelloTriangleApplication {
 		createDescriptorSetLayout();
 		createGraphicsPipeline();
 		createCommandPool();
+		createTextureImage();
 		createVertexBuffer();
 		createIndexBuffer();
 		createUniformBuffers();
