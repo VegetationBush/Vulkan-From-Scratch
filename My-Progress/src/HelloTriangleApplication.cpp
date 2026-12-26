@@ -218,6 +218,8 @@ class HelloTriangleApplication {
 
 	vk::raii::Image        textureImage       = nullptr;
 	vk::raii::DeviceMemory textureImageMemory = nullptr;
+	vk::raii::ImageView    textureImageView   = nullptr;
+	vk::raii::Sampler      textureSampler     = nullptr;
 
 	/*
 	    Descriptor pools allocate descriptor sets defined by a descriptor set layout.
@@ -390,8 +392,8 @@ class HelloTriangleApplication {
 		    vk::PhysicalDeviceVulkan13Features,
 		    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
 		    featureChain = {
-		        {},                                    // vk::PhysicalDeviceFeatures2 (empty for now)
-		        {.shaderDrawParameters = true},        // Enable shader draw parameters from Vulkan 1.1
+		        {.features = {.samplerAnisotropy = true}},        // vk::PhysicalDeviceFeatures2 (empty for now)
+		        {.shaderDrawParameters = true},                   // Enable shader draw parameters from Vulkan 1.1
 		        {.synchronization2 = true, .dynamicRendering = true},        // Enable dynamic rendering from Vulkan 1.3
 		        {.extendedDynamicState = true}        // Enable extended dynamic state from the extension
 		};
@@ -504,12 +506,11 @@ class HelloTriangleApplication {
 		swapChainImages = swapChain.getImages();
 	}
 
-	void createImageViews() {
-		assert(swapChainImageViews.empty());
-
+	vk::raii::ImageView createImageView(const vk::Image &image, vk::Format format) {
 		vk::ImageViewCreateInfo imageViewCreateInfo{
+		    .image    = image,
 		    .viewType = vk::ImageViewType::e2D,
-		    .format   = swapChainSurfaceFormat.format,
+		    .format   = format,
 		    .components =
 		        {// no swizzle
 				 .r = vk::ComponentSwizzle::eIdentity,
@@ -517,29 +518,23 @@ class HelloTriangleApplication {
 				 .b = vk::ComponentSwizzle::eIdentity,
 				 .a = vk::ComponentSwizzle::eIdentity
 				},
-		    /*
-			    VkImageAspectFlags    aspectMask;
-			    uint32_t              baseMipLevel;
-			    uint32_t              levelCount;
-			    uint32_t              baseArrayLayer;
-			    uint32_t              layerCount;
-			*/
 		    .subresourceRange = {
-		        .aspectMask = vk::ImageAspectFlagBits::eColor,
-		        .levelCount = 1,
-		        .layerCount = 1,
+		        .aspectMask     = vk::ImageAspectFlagBits::eColor,
+		        .baseMipLevel   = 0,
+		        .levelCount     = 1,
+		        .baseArrayLayer = 0,
+		        .layerCount     = 1
 		    },
 		};
-		for (auto &image : swapChainImages) {
-			imageViewCreateInfo.image = image;
 
-			/*
-			    ImageView(
-			        const vk::raii::Device& device,
-			        const vk::ImageViewCreateInfo& createInfo
-			    );
-			*/
-			swapChainImageViews.emplace_back(device, imageViewCreateInfo);
+		return vk::raii::ImageView(device, imageViewCreateInfo);
+	}
+
+	void createImageViews() {
+		assert(swapChainImageViews.empty());
+		swapChainImageViews.reserve(swapChainImages.size());
+		for (auto &image : swapChainImages) {
+			swapChainImageViews.emplace_back(createImageView(image, swapChainSurfaceFormat.format));
 		}
 	}
 
@@ -565,6 +560,7 @@ class HelloTriangleApplication {
 		    vk::PhysicalDeviceVulkan13Features,
 		    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
 		bool supportsRequiredFeatures =
+		    features.template get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy &&
 		    features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
 		    features.template get<vk::PhysicalDeviceVulkan13Features>().dynamicRendering &&
 		    features.template get<vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>().extendedDynamicState &&
@@ -1416,24 +1412,67 @@ class HelloTriangleApplication {
 		commandBuffer.copyBufferToImage(buffer, image, vk::ImageLayout::eTransferDstOptimal, region);
 	}
 
+	void createTextureImageView() {
+		textureImageView = createImageView(*textureImage, vk::Format::eR8G8B8A8Srgb);
+	}
+
+	void createTextureSampler() {
+		vk::PhysicalDeviceProperties properties = physicalDevice.getProperties();
+		vk::SamplerCreateInfo        samplerInfo{
+		    .magFilter = vk::Filter::eLinear,        // magnification filter: Used when a texture is enlarged on screen.
+		    .minFilter = vk::Filter::eLinear,        // minification filter: Used when a texture is shrunk on screen.
+		    .mipmapMode = vk::SamplerMipmapMode::eLinear,        // chooses a mipmap level depending on how large it
+			                                                     // is on the screen
+
+			// address mode is how the image should behave when sampled out of bounds
+		    .addressModeU = vk::SamplerAddressMode::eRepeat,
+		    .addressModeV = vk::SamplerAddressMode::eRepeat,
+		    .addressModeW = vk::SamplerAddressMode::eRepeat,
+
+		    // LOD (level of detail) the sampler uses to choose the correct mip level
+		    // calculated by clamp(TRUE_LOD + mipLodBias, minLod, maxLod)
+		    .mipLodBias = 0.0f,
+
+		    .maxAnisotropy = properties.limits.maxSamplerAnisotropy,
+		    .compareEnable = vk::False,
+		    .compareOp     = vk::CompareOp::eAlways,
+
+		    .minLod = 0.0f,
+		    .maxLod = 0.0f,
+
+		    .borderColor             = vk::BorderColor::eIntOpaqueBlack,
+		    .unnormalizedCoordinates = vk::False,        // specifies whether the texture is sampled on an axis from 0
+			                                             // to 1 (false) or [0, texDimension]
+		};
+		textureSampler = vk::raii::Sampler(device, samplerInfo);
+	};
+
 	void initVulkan() {
 		createInstance();
 		setupDebugMessenger();
+
 		createSurface();
 		pickPhysicalDevice();
 		createLogicalDevice();
 		createSwapChain();
+
 		createImageViews();
 		createDescriptorSetLayout();
 		createGraphicsPipeline();
 		createCommandPool();
+
 		createTextureImage();
+		createTextureImageView();
+		createTextureSampler();
+
 		createVertexBuffer();
 		createIndexBuffer();
 		createUniformBuffers();
+		createCommandBuffers();
+
 		createDescriptorPool();
 		createDescriptorSets();
-		createCommandBuffers();
+
 		createSyncObjects();
 	}
 
