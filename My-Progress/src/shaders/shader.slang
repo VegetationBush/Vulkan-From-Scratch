@@ -1,6 +1,7 @@
 struct VSInput {
     float2 inPosition;
     float3 inColor;
+    float2 inTexCoord;
 };
 
 struct UniformBuffer {
@@ -14,6 +15,7 @@ ConstantBuffer<UniformBuffer> ubo; // constantbuffer means something that is upd
 struct VSOutput {
     float4 pos : SV_Position;
     float3 color;
+    float2 fragTexCoord;
 };
 
 /*
@@ -88,12 +90,15 @@ VSOutput vertMain(VSInput input) {
             )
         )
     );
-    
+    output.fragTexCoord = input.inTexCoord;
     output.color = input.inColor;
     return output;
 }
 
+[[vk::binding(1, 0)]]
+Sampler2D texture;
+
 [shader("fragment")]
 float4 fragMain(VSOutput vertIn) : SV_TARGET {
-    return float4(vertIn.color, 1.0);
+    return texture.Sample(vertIn.fragTexCoord);
 }
