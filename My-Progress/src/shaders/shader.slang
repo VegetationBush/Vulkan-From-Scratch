@@ -1,5 +1,5 @@
 struct VSInput {
-    float2 inPosition;
+    float3 inPosition;
     float3 inColor;
     float2 inTexCoord;
 };
@@ -86,7 +86,7 @@ VSOutput vertMain(VSInput input) {
             ubo.view,
             mul( // convert to world space
                 ubo.model,
-                float4(input.inPosition, 0.0, 1.0)
+                float4(input.inPosition, 1.0)
             )
         )
     );
