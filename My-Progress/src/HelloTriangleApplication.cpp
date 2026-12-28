@@ -824,7 +824,7 @@ class HelloTriangleApplication {
 		    vk::PipelineRenderingCreateInfo{
 		        .colorAttachmentCount    = 1,
 		        .pColorAttachmentFormats = &swapChainSurfaceFormat.format,
-				.depthAttachmentFormat = findDepthFormat(),
+		        .depthAttachmentFormat   = findDepthFormat(),
 		    }
 		};
 
@@ -924,7 +924,6 @@ class HelloTriangleApplication {
 
 		// Set up the color attachment
 		vk::ClearValue              clearColor          = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
-		vk::ClearValue              clearDepth          = vk::ClearDepthStencilValue(1.0f, 0);
 		vk::RenderingAttachmentInfo colorAttachmentInfo = {
 		    .imageView   = swapChainImageViews[imageIndex],
 		    .imageLayout = vk::ImageLayout::eColorAttachmentOptimal,        // an image is arranged for efficient
@@ -939,10 +938,13 @@ class HelloTriangleApplication {
 			                                                     // render pass)
 		    .clearValue  = clearColor,
 		};
+
+		// set up the depth attachment
+		vk::ClearValue              clearDepth          = vk::ClearDepthStencilValue(1.0f, 0);
 		vk::RenderingAttachmentInfo depthAttachmentInfo = {
 		    .imageView   = depthImageView,
 		    .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
-		    .loadOp      = vk::AttachmentLoadOp::eClear,
+		    .loadOp      = vk::AttachmentLoadOp::eClear, // eClear clears the stencil to clearValue
 		    .storeOp     = vk::AttachmentStoreOp::eDontCare,
 		    .clearValue  = clearDepth
 		};
