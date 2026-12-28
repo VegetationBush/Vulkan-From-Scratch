@@ -15,7 +15,11 @@ import vulkan_hpp;
 #include "gflw_guard.hpp"
 #include <GLFW/glfw3native.h>
 
+#define TINYOBJLOADER_IMPLEMENTATION
 #include <tiny_obj_loader.h>
+
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/hash.hpp>
 
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE        // without this macro, the perspective projection matrix uses [-1, 1]; with
                                            // the macro, glm uses [0, 1]
@@ -117,6 +121,18 @@ struct Vertex {
 			 {.location = 2, .binding = 0, .format = vk::Format::eR32G32Sfloat, .offset = offsetof(Vertex, texCoord)}}
 		};
 	}
+
+	bool operator==(const Vertex &other) const {
+		return pos == other.pos && color == other.color && texCoord == other.texCoord;
+	}
+};
+
+template <>
+struct std::hash<Vertex> {
+	size_t operator()(Vertex const &vertex) const {
+		return ((std::hash<glm::vec3>()(vertex.pos) ^ (std::hash<glm::vec3>()(vertex.color) << 1)) >> 1) ^
+		       (std::hash<glm::vec2>()(vertex.texCoord) << 1);
+	}
 };
 
 struct UniformBufferObject {
@@ -125,18 +141,10 @@ struct UniformBufferObject {
 	alignas(16) glm::mat4 proj;
 };
 
-const std::vector<Vertex> vertices = {
-    {{-0.5f, -0.5f, 0.0f}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
-    {{0.5f, -0.5f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-    {{0.5f, 0.5f, 0.0f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
-    {{-0.5f, 0.5f, 0.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}},
-
-    {{-0.5f, -0.5f, -0.5f}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
-    {{0.5f, -0.5f, -0.5f}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-    {{0.5f, 0.5f, -0.5f}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
-    {{-0.5f, 0.5f, -0.5f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f}}
-};
-const std::vector<uint16_t> indices = {0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4};
+constexpr uint32_t WIDTH        = 800;
+constexpr uint32_t HEIGHT       = 600;
+const std::string  MODEL_PATH   = "assets/viking_room.obj";
+const std::string  TEXTURE_PATH = "assets/viking_room.png";
 
 static std::vector<char> readFile(const std::string &filename) {
 	const auto path = std::filesystem::absolute(filename);
@@ -223,6 +231,8 @@ class HelloTriangleApplication {
 	vk::raii::CommandPool                commandPool = nullptr;
 	std::vector<vk::raii::CommandBuffer> commandBuffers;
 
+	std::vector<Vertex>    vertices;
+	std::vector<uint32_t>  indices;
 	vk::raii::Buffer       vertexBuffer       = nullptr;
 	vk::raii::DeviceMemory vertexBufferMemory = nullptr;
 	vk::raii::Buffer       indexBuffer        = nullptr;
@@ -999,7 +1009,9 @@ class HelloTriangleApplication {
 		commandBuffers[frameIndex].setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), swapChainExtent));
 
 		commandBuffers[frameIndex].bindVertexBuffers(0, *vertexBuffer, {0});
-		commandBuffers[frameIndex].bindIndexBuffer(*indexBuffer, 0, vk::IndexType::eUint16);
+		commandBuffers[frameIndex].bindIndexBuffer(
+		    *indexBuffer, 0, vk::IndexTypeValue<decltype(indices)::value_type>::value
+		);
 		commandBuffers[frameIndex].bindDescriptorSets(
 		    vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, *descriptorSets[frameIndex], nullptr
 		);
@@ -1189,6 +1201,41 @@ class HelloTriangleApplication {
 		vk::raii::CommandBuffer commandCopyBuffer = beginSingleTimeCommands();
 		commandCopyBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy{.size = size});
 		endSingleTimeCommands(std::move(commandCopyBuffer));
+	}
+
+	void loadModel() {
+		tinyobj::attrib_t                attrib;
+		std::vector<tinyobj::shape_t>    shapes;
+		std::vector<tinyobj::material_t> materials;
+		std::string                      warn, err;
+
+		if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warn, &err, MODEL_PATH.c_str())) {
+			throw std::runtime_error(warn + err);
+		}
+
+		std::unordered_map<Vertex, uint32_t> uniqueVertices{};
+		for (const auto &shape : shapes) {
+			for (const auto &index : shape.mesh.indices) {
+				Vertex vertex{
+				    .pos =
+				        {attrib.vertices[3 * index.vertex_index + 0],
+						 attrib.vertices[3 * index.vertex_index + 1],
+						 attrib.vertices[3 * index.vertex_index + 2]},
+				    .color    = {1.0f, 1.0f, 1.0f},
+				    .texCoord = {
+				        attrib.texcoords[2 * index.texcoord_index + 0],
+				        1.0f - attrib.texcoords[2 * index.texcoord_index + 1]        // vertial axis is flipped
+				    },
+				};
+
+				auto [it, inserted] = uniqueVertices.insert({vertex, static_cast<uint32_t>(vertices.size())});
+				if (inserted) {
+					vertices.push_back(vertex);
+				}
+
+				indices.push_back(it->second);
+			}
+		}
 	}
 
 	void createVertexBuffer() {
@@ -1398,7 +1445,7 @@ class HelloTriangleApplication {
 	// loads an image, stages it, then copies the staging buffer to the gpu
 	void createTextureImage() {
 		int            texWidth, texHeight, texChannels;
-		stbi_uc       *pixels    = stbi_load("assets/texture.jpg", &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
+		stbi_uc       *pixels    = stbi_load(TEXTURE_PATH.c_str(), &texWidth, &texHeight, &texChannels, STBI_rgb_alpha);
 		vk::DeviceSize imageSize = texWidth * texHeight * 4;
 
 		if (!pixels) {
@@ -1611,6 +1658,7 @@ class HelloTriangleApplication {
 		createTextureImageView();
 		createTextureSampler();
 
+		loadModel();
 		createVertexBuffer();
 		createIndexBuffer();
 		createUniformBuffers();

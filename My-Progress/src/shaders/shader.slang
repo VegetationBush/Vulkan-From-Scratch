@@ -14,7 +14,7 @@ ConstantBuffer<UniformBuffer> ubo; // constantbuffer means something that is upd
 
 struct VSOutput {
     float4 pos : SV_Position;
-    float3 color;
+    float3 fragColor;
     float2 fragTexCoord;
 };
 
@@ -91,7 +91,7 @@ VSOutput vertMain(VSInput input) {
         )
     );
     output.fragTexCoord = input.inTexCoord;
-    output.color = input.inColor;
+    output.fragColor = input.inColor;
     return output;
 }
 
@@ -100,5 +100,5 @@ Sampler2D texture;
 
 [shader("fragment")]
 float4 fragMain(VSOutput vertIn) : SV_TARGET {
-    return texture.Sample(vertIn.fragTexCoord);
+    return float4(texture.Sample(vertIn.fragTexCoord).rgb, 1.0);
 }
