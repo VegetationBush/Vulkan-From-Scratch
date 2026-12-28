@@ -4,11 +4,7 @@
         {
             "name": "MSVC",
             "includePath": [
-                "${workspaceFolder}/My-Progress/src",
-                "${env:VULKAN_SDK}/Include",
-                "C:/Libraries/glfw-3.5.1.bin.WIN64/include",
-                "C:/Libraries/glm",
-                "C:/Libraries/stb"
+                "${workspaceFolder}/My-Progress/src"
             ],
             "defines": [
                 "VK_USE_PLATFORM_WIN32_KHR"

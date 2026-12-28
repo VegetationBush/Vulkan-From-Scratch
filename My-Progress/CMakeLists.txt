@@ -1,7 +1,3 @@
-# I have NO IDEA how to use cmake
-# I tried making the paths to directories and libraries more dynamic, but that was too hard
-# So... they're hardcoded instead
-
 cmake_minimum_required(VERSION 3.23)
 
 project(HelloTriangleApplication LANGUAGES CXX)
@@ -9,16 +5,23 @@ project(HelloTriangleApplication LANGUAGES CXX)
 add_executable(app src/HelloTriangleApplication.cpp)
 target_compile_features(app PRIVATE cxx_std_20)
 
-# hardcoded 😔
-target_include_directories(app PRIVATE
-    "C:/VulkanSDK/1.4.363.1/Include"
-    "C:/Libraries/glfw-3.5.1.bin.WIN64/include"
-    "C:/Libraries/glm"
-    "C:/Libraries/stb"
-)
+# vcpkg can find these packages for us
+find_package(Vulkan REQUIRED)
+find_package(glfw3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
+find_package(Stb REQUIRED)
+find_package(tinyobjloader CONFIG REQUIRED)
+
 target_link_libraries(app PRIVATE
-    "C:/VulkanSDK/1.4.363.1/Lib/vulkan-1.lib"
-    "C:/Libraries/glfw-3.5.1.bin.WIN64/lib-vc2022/glfw3.lib"
+    Vulkan::Vulkan
+    glfw
+    glm::glm
+    tinyobjloader::tinyobjloader
+)
+
+find_path(STB_INCLUDE_DIRS "stb_image.h" REQUIRED)
+target_include_directories(app PRIVATE
+    "${STB_INCLUDE_DIRS}"
 )
 
 # Slang shader compilation

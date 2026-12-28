@@ -1,33 +1,27 @@
+
 {
-  "version": 6,
-  "cmakeMinimumRequired": {
-    "major": 3,
-    "minor": 23,
-    "patch": 0
-  },
+  "version": 3,
   "configurePresets": [
     {
-      "name": "default",
-      "displayName": "Default Build",
-      "generator": "Visual Studio 18 2026",
+      "name": "vcpkg",
+      "displayName": "MSVC x64 with vcpkg",
+      "generator": "Visual Studio 17 2022",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build",
       "cacheVariables": {
-        "CMAKE_CONFIGURATION_TYPES": "Debug;Release"
+        "CMAKE_TOOLCHAIN_FILE": "C:/Libraries/vcpkg/scripts/buildsystems/vcpkg.cmake"
       }
     }
   ],
   "buildPresets": [
     {
-      "name": "debug",
-      "displayName": "Debug",
-      "configurePreset": "default",
+      "name": "vcpkg-debug",
+      "configurePreset": "vcpkg",
       "configuration": "Debug"
     },
     {
-      "name": "release",
-      "displayName": "Release",
-      "configurePreset": "default",
+      "name": "vcpkg-release",
+      "configurePreset": "vcpkg",
       "configuration": "Release"
     }
   ]

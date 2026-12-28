@@ -12,9 +12,10 @@ import vulkan_hpp;
 
 #define GLFW_EXPOSE_NATIVE_WIN32        // tells GLFW's native header to expose its
                                         // Win32-specific API
+#include "gflw_guard.hpp"
 #include <GLFW/glfw3native.h>
 
-#include "gflw_guard.hpp"
+#include <tiny_obj_loader.h>
 
 #define GLM_FORCE_DEPTH_ZERO_TO_ONE        // without this macro, the perspective projection matrix uses [-1, 1]; with
                                            // the macro, glm uses [0, 1]
@@ -24,15 +25,15 @@ import vulkan_hpp;
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
-#include <algorithm>        // Necessary for std::clamp
+#include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstdint>        // Necessary for uint32_t
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <limits>        // Necessary for std::numeric_limits
+#include <limits>
 #include <stdexcept>
 
 #ifdef NDEBUG

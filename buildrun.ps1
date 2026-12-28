@@ -23,12 +23,12 @@ $optimizationValue = if ($EnableOptimizations) { "ON" } else { "OFF" }
 
 Push-Location $projectDir
 try {
-    cmake --preset default "-DDEBUG_OPTIMIZATIONS=$optimizationValue"
+    cmake --preset vcpkg "-DDEBUG_OPTIMIZATIONS=$optimizationValue"
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
 
-    cmake --build --preset debug
+    cmake --build --preset vcpkg-debug
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }

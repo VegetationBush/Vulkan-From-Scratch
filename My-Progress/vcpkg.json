@@ -1,0 +1,5 @@
+{
+  "name": "myprogress",
+  "version": "0.0.0",
+  "dependencies": ["vulkan", "glfw3", "glm", "stb", "tinyobjloader"]
+}
