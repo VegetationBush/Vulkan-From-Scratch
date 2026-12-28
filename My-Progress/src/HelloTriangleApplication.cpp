@@ -85,10 +85,12 @@ static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(
     vk::DebugUtilsMessageSeverityFlagBitsEXT      severity,
     vk::DebugUtilsMessageTypeFlagsEXT             type,
     const vk::DebugUtilsMessengerCallbackDataEXT *pCallbackData,
-    void                                         *pUserData) {
+    void                                         *pUserData
+) {
 	if (        // only run if it's a warning or error
 	    severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning ||
-	    severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eError) {
+	    severity == vk::DebugUtilsMessageSeverityFlagBitsEXT::eError
+	) {
 		std::cerr << "validation layer: type " << to_string(type) << " msg: " << pCallbackData->pMessage << std::endl;
 	}
 
@@ -378,9 +380,15 @@ class HelloTriangleApplication {
 		// get the first index into queueFamilyProperties which supports both
 		// graphics and present
 		for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size(); qfpIndex++) {
-			if ((queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics) &&
-			    physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)) {
-				// found a queue family that supports both graphics and present
+			if (
+			    // does it support graphics? Implicity supports eTransfer if it does.
+			    (queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics) &&
+
+			    (queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eTransfer) &&
+
+			    // does it support presentation?
+			    physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface)
+			) {
 				queueIndex = qfpIndex;
 				break;
 			}
@@ -388,7 +396,8 @@ class HelloTriangleApplication {
 		if (queueIndex == ~0) {
 			throw std::runtime_error(
 			    "Could not find a queue for graphics and present -> "
-			    "terminating");
+			    "terminating"
+			);
 		}
 
 		float                           queuePriority = 0.5f;
@@ -403,7 +412,8 @@ class HelloTriangleApplication {
 		    vk::PhysicalDeviceFeatures2,
 		    vk::PhysicalDeviceVulkan11Features,
 		    vk::PhysicalDeviceVulkan13Features,
-		    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>
+		    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
+		>
 		    featureChain = {
 		        {.features = {.samplerAnisotropy = true}},        // vk::PhysicalDeviceFeatures2 (empty for now)
 		        {.shaderDrawParameters = true},                   // Enable shader draw parameters from Vulkan 1.1
@@ -544,7 +554,8 @@ class HelloTriangleApplication {
 		swapChainImageViews.reserve(swapChainImages.size());
 		for (auto &image : swapChainImages) {
 			swapChainImageViews.emplace_back(
-			    createImageView(image, swapChainSurfaceFormat.format, vk::ImageAspectFlagBits::eColor));
+			    createImageView(image, swapChainSurfaceFormat.format, vk::ImageAspectFlagBits::eColor)
+			);
 		}
 	}
 
@@ -568,7 +579,8 @@ class HelloTriangleApplication {
 		    vk::PhysicalDeviceFeatures2,
 		    vk::PhysicalDeviceVulkan11Features,
 		    vk::PhysicalDeviceVulkan13Features,
-		    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT>();
+		    vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
+		>();
 		bool supportsRequiredFeatures =
 		    features.template get<vk::PhysicalDeviceFeatures2>().features.samplerAnisotropy &&
 		    features.template get<vk::PhysicalDeviceVulkan11Features>().shaderDrawParameters &&
@@ -595,12 +607,15 @@ class HelloTriangleApplication {
 			    return std::ranges::any_of(
 			        availableDeviceExtensions, [requiredDeviceExtension](auto const &availableDeviceExtension) {
 				        return strcmp(availableDeviceExtension.extensionName, requiredDeviceExtension) == 0;
-			        });
-		    });
+			        }
+			    );
+		    }
+		);
 
 		return (
 		    hasGeoShader && supportsRequiredFeatures && isVulkan13Plus && hasGraphicsAndPresentQueueFamily &&
-		    supportsRequiredExtensions);
+		    supportsRequiredExtensions
+		);
 	}
 
 	void pickPhysicalDevice() {
@@ -634,12 +649,14 @@ class HelloTriangleApplication {
 
 		// specifies all the severities the callback should be called for
 		vk::DebugUtilsMessageSeverityFlagsEXT severityFlags(
-		    vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning | vk::DebugUtilsMessageSeverityFlagBitsEXT::eError);
+		    vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning | vk::DebugUtilsMessageSeverityFlagBitsEXT::eError
+		);
 
 		// specifies all the message types the callback should be called for
 		vk::DebugUtilsMessageTypeFlagsEXT messageTypeFlags(
 		    vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral | vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance |
-		    vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation);
+		    vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation
+		);
 
 		vk::DebugUtilsMessengerCreateInfoEXT createInfo{
 		    .messageSeverity = severityFlags,
@@ -840,7 +857,8 @@ class HelloTriangleApplication {
 	    vk::AccessFlags2        dst_access_mask,
 	    vk::PipelineStageFlags2 src_stage_mask,
 	    vk::PipelineStageFlags2 dst_stage_mask,
-	    vk::ImageAspectFlags    image_aspect_flags) {
+	    vk::ImageAspectFlags    image_aspect_flags
+	) {
 		/*
 		    from some research:
 		    .oldLayout = old_layout,
@@ -909,7 +927,8 @@ class HelloTriangleApplication {
 		    vk::AccessFlagBits2::eColorAttachmentWrite,
 		    vk::PipelineStageFlagBits2::eColorAttachmentOutput,
 		    vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-		    vk::ImageAspectFlagBits::eColor);
+		    vk::ImageAspectFlagBits::eColor
+		);
 
 		// transition the depth image to depth attachment optimal layout
 		transition_image_layout(
@@ -920,7 +939,8 @@ class HelloTriangleApplication {
 		    vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
 		    vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
 		    vk::PipelineStageFlagBits2::eEarlyFragmentTests | vk::PipelineStageFlagBits2::eLateFragmentTests,
-		    vk::ImageAspectFlagBits::eDepth);
+		    vk::ImageAspectFlagBits::eDepth
+		);
 
 		// Set up the color attachment
 		vk::ClearValue              clearColor          = vk::ClearColorValue(0.0f, 0.0f, 0.0f, 1.0f);
@@ -944,7 +964,7 @@ class HelloTriangleApplication {
 		vk::RenderingAttachmentInfo depthAttachmentInfo = {
 		    .imageView   = depthImageView,
 		    .imageLayout = vk::ImageLayout::eDepthAttachmentOptimal,
-		    .loadOp      = vk::AttachmentLoadOp::eClear, // eClear clears the stencil to clearValue
+		    .loadOp      = vk::AttachmentLoadOp::eClear,        // eClear clears the stencil to clearValue
 		    .storeOp     = vk::AttachmentStoreOp::eDontCare,
 		    .clearValue  = clearDepth
 		};
@@ -972,13 +992,16 @@ class HelloTriangleApplication {
 		        static_cast<float>(swapChainExtent.width),
 		        -static_cast<float>(swapChainExtent.height),
 		        0.0f,
-		        1.0f));
+		        1.0f
+		    )
+		);
 		commandBuffers[frameIndex].setScissor(0, vk::Rect2D(vk::Offset2D(0, 0), swapChainExtent));
 
 		commandBuffers[frameIndex].bindVertexBuffers(0, *vertexBuffer, {0});
 		commandBuffers[frameIndex].bindIndexBuffer(*indexBuffer, 0, vk::IndexType::eUint16);
 		commandBuffers[frameIndex].bindDescriptorSets(
-		    vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, *descriptorSets[frameIndex], nullptr);
+		    vk::PipelineBindPoint::eGraphics, pipelineLayout, 0, *descriptorSets[frameIndex], nullptr
+		);
 		commandBuffers[frameIndex].drawIndexed(static_cast<uint32_t>(indices.size()), 1, 0, 0, 0);
 
 		// End rendering
@@ -993,7 +1016,8 @@ class HelloTriangleApplication {
 		    {},
 		    vk::PipelineStageFlagBits2::eColorAttachmentOutput,
 		    vk::PipelineStageFlagBits2::eBottomOfPipe,
-		    vk::ImageAspectFlagBits::eColor);
+		    vk::ImageAspectFlagBits::eColor
+		);
 
 		commandBuffers[frameIndex].end();
 	}
@@ -1010,7 +1034,8 @@ class HelloTriangleApplication {
 			    device,
 
 			    // initial state is signalled, meaning that the fence is free
-			    vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled});
+			    vk::FenceCreateInfo{.flags = vk::FenceCreateFlagBits::eSignaled}
+			);
 		}
 	}
 
@@ -1207,7 +1232,8 @@ class HelloTriangleApplication {
 		auto [stagingBuffer, stagingBufferMemory] = createBuffer(
 		    bufferSize,
 		    vk::BufferUsageFlagBits::eTransferSrc,
-		    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+		    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
+		);
 
 		void *dataStaging = stagingBufferMemory.mapMemory(0, bufferSize);
 		memcpy(dataStaging, indices.data(), bufferSize);
@@ -1216,7 +1242,8 @@ class HelloTriangleApplication {
 		std::tie(indexBuffer, indexBufferMemory) = createBuffer(
 		    bufferSize,
 		    vk::BufferUsageFlagBits::eIndexBuffer | vk::BufferUsageFlagBits::eTransferDst,
-		    vk::MemoryPropertyFlagBits::eDeviceLocal);
+		    vk::MemoryPropertyFlagBits::eDeviceLocal
+		);
 
 		copyBuffer(stagingBuffer, indexBuffer, bufferSize);
 	}
@@ -1250,7 +1277,8 @@ class HelloTriangleApplication {
 			auto [buffer, bufferMem]  = createBuffer(
 			    bufferSize,
 			    vk::BufferUsageFlagBits::eUniformBuffer,
-			    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+			    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
+			);
 			uniformBuffers.emplace_back(std::move(buffer));
 			uniformBuffersMemory.emplace_back(std::move(bufferMem));
 
@@ -1273,7 +1301,8 @@ class HelloTriangleApplication {
 		        glm::radians(45.0f),
 		        static_cast<float>(swapChainExtent.width) / static_cast<float>(swapChainExtent.height),
 		        0.1f,
-		        10.0f)
+		        10.0f
+		    )
 		};
 
 		memcpy(uniformBuffersMapped[currentImage], &ubo, sizeof(ubo));
@@ -1338,7 +1367,8 @@ class HelloTriangleApplication {
 	    vk::Format              format,
 	    vk::ImageTiling         tiling,
 	    vk::ImageUsageFlags     usage,
-	    vk::MemoryPropertyFlags properties) {
+	    vk::MemoryPropertyFlags properties
+	) {
 		vk::ImageCreateInfo imageInfo{
 		    .imageType   = vk::ImageType::e2D,
 		    .format      = format,
@@ -1377,7 +1407,8 @@ class HelloTriangleApplication {
 		auto [stagingBuffer, stagingBufferMemory] = createBuffer(
 		    imageSize,
 		    vk::BufferUsageFlagBits::eTransferSrc,
-		    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
+		    vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent
+		);
 
 		void *data = stagingBufferMemory.mapMemory(0, imageSize);
 		memcpy(data, pixels, imageSize);
@@ -1391,19 +1422,23 @@ class HelloTriangleApplication {
 		    vk::Format::eR8G8B8A8Srgb,
 		    vk::ImageTiling::eOptimal,
 		    vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
-		    vk::MemoryPropertyFlagBits::eDeviceLocal);
+		    vk::MemoryPropertyFlagBits::eDeviceLocal
+		);
 
 		vk::raii::CommandBuffer commandBuffer = beginSingleTimeCommands();
 		transitionImageLayout(
-		    commandBuffer, textureImage, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal);
+		    commandBuffer, textureImage, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal
+		);
 		copyBufferToImage(
 		    commandBuffer,
 		    stagingBuffer,
 		    textureImage,
 		    static_cast<uint32_t>(texWidth),
-		    static_cast<uint32_t>(texHeight));
+		    static_cast<uint32_t>(texHeight)
+		);
 		transitionImageLayout(
-		    commandBuffer, textureImage, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal);
+		    commandBuffer, textureImage, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal
+		);
 		endSingleTimeCommands(std::move(commandBuffer));
 	}
 
@@ -1411,7 +1446,8 @@ class HelloTriangleApplication {
 	    vk::raii::CommandBuffer &commandBuffer,
 	    const vk::raii::Image   &image,
 	    vk::ImageLayout          oldLayout,
-	    vk::ImageLayout          newLayout) {
+	    vk::ImageLayout          newLayout
+	) {
 		vk::ImageMemoryBarrier barrier{
 		    .oldLayout           = oldLayout,
 		    .newLayout           = newLayout,
@@ -1436,7 +1472,8 @@ class HelloTriangleApplication {
 			sourceStage      = vk::PipelineStageFlagBits::eTopOfPipe;
 			destinationStage = vk::PipelineStageFlagBits::eTransfer;
 		} else if (
-		    oldLayout == vk::ImageLayout::eTransferDstOptimal && newLayout == vk::ImageLayout::eShaderReadOnlyOptimal) {
+		    oldLayout == vk::ImageLayout::eTransferDstOptimal && newLayout == vk::ImageLayout::eShaderReadOnlyOptimal
+		) {
 			barrier.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
 			barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
 
@@ -1461,7 +1498,8 @@ class HelloTriangleApplication {
 	    const vk::raii::Buffer  &buffer,
 	    vk::raii::Image         &image,
 	    uint32_t                 width,
-	    uint32_t                 height) {
+	    uint32_t                 height
+	) {
 		vk::BufferImageCopy region{
 		    .bufferOffset = 0,
 
@@ -1487,7 +1525,8 @@ class HelloTriangleApplication {
 	// finds a candidate format that supports the required features
 	// if tiling is eLinear, linearTilingFeatures are checked; if tiling is eOptimal, optimalTilingFeatures are checked
 	vk::Format findSupportedFormat(
-	    const std::vector<vk::Format> &candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features) {
+	    const std::vector<vk::Format> &candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features
+	) {
 		for (const auto format : candidates) {
 			vk::FormatProperties props = physicalDevice.getFormatProperties(format);
 
@@ -1504,7 +1543,8 @@ class HelloTriangleApplication {
 		return findSupportedFormat(
 		    {vk::Format::eD32Sfloat, vk::Format::eD32SfloatS8Uint, vk::Format::eD24UnormS8Uint},
 		    vk::ImageTiling::eOptimal,
-		    vk::FormatFeatureFlagBits::eDepthStencilAttachment);
+		    vk::FormatFeatureFlagBits::eDepthStencilAttachment
+		);
 	}
 
 	void createTextureSampler() {
@@ -1546,7 +1586,8 @@ class HelloTriangleApplication {
 		    depthFormat,
 		    vk::ImageTiling::eOptimal,
 		    vk::ImageUsageFlagBits::eDepthStencilAttachment,
-		    vk::MemoryPropertyFlagBits::eDeviceLocal);
+		    vk::MemoryPropertyFlagBits::eDeviceLocal
+		);
 		depthImageView = createImageView(depthImage, depthFormat, vk::ImageAspectFlagBits::eDepth);
 	}
 
