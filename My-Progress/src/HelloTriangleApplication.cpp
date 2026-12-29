@@ -238,6 +238,7 @@ class HelloTriangleApplication {
 	vk::raii::Buffer       indexBuffer        = nullptr;
 	vk::raii::DeviceMemory indexBufferMemory  = nullptr;
 
+	uint32_t               mipLevels          = 0;
 	vk::raii::Image        textureImage       = nullptr;
 	vk::raii::DeviceMemory textureImageMemory = nullptr;
 	vk::raii::ImageView    textureImageView   = nullptr;
@@ -1412,6 +1413,7 @@ class HelloTriangleApplication {
 	std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(
 	    uint32_t                width,
 	    uint32_t                height,
+	    uint32_t                mipLevels,
 	    vk::Format              format,
 	    vk::ImageTiling         tiling,
 	    vk::ImageUsageFlags     usage,
@@ -1421,7 +1423,7 @@ class HelloTriangleApplication {
 		    .imageType   = vk::ImageType::e2D,
 		    .format      = format,
 		    .extent      = {width, height, 1},
-		    .mipLevels   = 1,
+		    .mipLevels   = mipLevels,
 		    .arrayLayers = 1,
 		    .samples     = vk::SampleCountFlagBits::e1,
 		    .tiling      = tiling,
@@ -1452,6 +1454,8 @@ class HelloTriangleApplication {
 			throw std::runtime_error("failed to load texture image!");
 		}
 
+		mipLevels = static_cast<uint32_t>(std::floor(std::log2(std::max(texWidth, texHeight)))) + 1;
+
 		auto [stagingBuffer, stagingBufferMemory] = createBuffer(
 		    imageSize,
 		    vk::BufferUsageFlagBits::eTransferSrc,
@@ -1467,15 +1471,17 @@ class HelloTriangleApplication {
 		std::tie(textureImage, textureImageMemory) = createImage(
 		    texWidth,
 		    texHeight,
+		    mipLevels,
 		    vk::Format::eR8G8B8A8Srgb,
 		    vk::ImageTiling::eOptimal,
-		    vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+		    vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc |
+		        vk::ImageUsageFlagBits::eTransferDst,
 		    vk::MemoryPropertyFlagBits::eDeviceLocal
 		);
 
 		vk::raii::CommandBuffer commandBuffer = beginSingleTimeCommands();
 		transitionImageLayout(
-		    commandBuffer, textureImage, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal
+		    commandBuffer, textureImage, vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, mipLevels
 		);
 		copyBufferToImage(
 		    commandBuffer,
@@ -1484,9 +1490,7 @@ class HelloTriangleApplication {
 		    static_cast<uint32_t>(texWidth),
 		    static_cast<uint32_t>(texHeight)
 		);
-		transitionImageLayout(
-		    commandBuffer, textureImage, vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal
-		);
+		generateMipmaps(commandBuffer, textureImage, vk::Format::eR8G8B8A8Srgb, texWidth, texHeight, mipLevels);
 		endSingleTimeCommands(std::move(commandBuffer));
 	}
 
@@ -1494,7 +1498,8 @@ class HelloTriangleApplication {
 	    vk::raii::CommandBuffer &commandBuffer,
 	    const vk::raii::Image   &image,
 	    vk::ImageLayout          oldLayout,
-	    vk::ImageLayout          newLayout
+	    vk::ImageLayout          newLayout,
+	    uint32_t                 mipLevels
 	) {
 		vk::ImageMemoryBarrier barrier{
 		    .oldLayout           = oldLayout,
@@ -1502,7 +1507,9 @@ class HelloTriangleApplication {
 		    .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
 		    .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
 		    .image               = image,
-		    .subresourceRange    = {.aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1}
+		    .subresourceRange    = {
+		        .aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = mipLevels, .layerCount = 1
+		    }
 		};
 
 		/*
@@ -1570,6 +1577,92 @@ class HelloTriangleApplication {
 		textureImageView = createImageView(*textureImage, vk::Format::eR8G8B8A8Srgb, vk::ImageAspectFlagBits::eColor);
 	}
 
+	void generateMipmaps(
+	    vk::raii::CommandBuffer &commandBuffer,
+	    vk::raii::Image         &image,
+	    vk::Format               imageFormat,
+	    int32_t                  texWidth,
+	    int32_t                  texHeight,
+	    uint32_t                 mipLevels
+	) {
+		// check that it supports linear sampling
+		vk::FormatProperties formatProperties = physicalDevice.getFormatProperties(imageFormat);
+		if (!(formatProperties.optimalTilingFeatures & vk::FormatFeatureFlagBits::eSampledImageFilterLinear)) {
+			throw std::runtime_error("texture image format does not support linear blitting!");
+		}
+
+		/*
+		    srcAccessMask: the kind of earlier write whose results must be flushed. It aims to get new data out of the
+		    writer's cache.
+		    dstAccessMask: the kind of access coming next. It aims to stop that access from seeing stale cached data.
+		    oldLayout: the current arrangement, so the driver knows what it's converting from. UNDEFINED means you don't
+		    care about the contents.
+		    newLayout: the arrangement needed from now on. If it equals oldLayout, no conversion happens.
+		*/
+		vk::ImageMemoryBarrier barrier = {
+		    .srcAccessMask       = vk::AccessFlagBits::eTransferWrite,
+		    .dstAccessMask       = vk::AccessFlagBits::eShaderRead,
+		    .oldLayout           = vk::ImageLayout::eTransferDstOptimal,
+		    .newLayout           = vk::ImageLayout::eShaderReadOnlyOptimal,
+		    .srcQueueFamilyIndex = vk::QueueFamilyIgnored,
+		    .dstQueueFamilyIndex = vk::QueueFamilyIgnored,
+		    .image               = image,
+		    .subresourceRange    = {.aspectMask = vk::ImageAspectFlagBits::eColor, .levelCount = 1, .layerCount = 1}
+		};
+
+		int32_t mipWidth  = texWidth;
+		int32_t mipHeight = texHeight;
+
+		// each mip level waits for the previous mip to be fully generated and then uses that as the reference for the
+		// next mip level
+		for (uint32_t i = 1; i < mipLevels; i++) {
+			// first barrier: make it safe for blitting
+			barrier.subresourceRange.baseMipLevel = i - 1;
+			barrier.oldLayout                     = vk::ImageLayout::eTransferDstOptimal;
+			barrier.newLayout                     = vk::ImageLayout::eTransferSrcOptimal;
+			barrier.srcAccessMask                 = vk::AccessFlagBits::eTransferWrite;
+			barrier.dstAccessMask                 = vk::AccessFlagBits::eTransferRead;
+
+			commandBuffer.pipelineBarrier(
+			    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, barrier
+			);
+
+			vk::ImageBlit blit = {
+			    .srcSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = i - 1, .layerCount = 1},
+			    .srcOffsets     = std::array<vk::Offset3D, 2>({{}, {mipWidth, mipHeight, 1}}),
+			    .dstSubresource = {.aspectMask = vk::ImageAspectFlagBits::eColor, .mipLevel = i, .layerCount = 1},
+			    .dstOffsets     = std::array<vk::Offset3D, 2>(
+			        {{}, {1 < mipWidth ? mipWidth / 2 : 1, 1 < mipHeight ? mipHeight / 2 : 1, 1}}
+			    )
+			};
+
+			commandBuffer.blitImage(
+			    image,
+			    vk::ImageLayout::eTransferSrcOptimal,
+			    image,
+			    vk::ImageLayout::eTransferDstOptimal,
+			    blit,
+			    vk::Filter::eLinear
+			);
+
+			// second barrier: prepare the new mip source for
+			barrier.oldLayout     = vk::ImageLayout::eTransferSrcOptimal;
+			barrier.newLayout     = vk::ImageLayout::eShaderReadOnlyOptimal;
+			barrier.srcAccessMask = vk::AccessFlagBits::eTransferRead;
+			barrier.dstAccessMask = vk::AccessFlagBits::eShaderRead;
+			commandBuffer.pipelineBarrier(
+			    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader, {}, {}, {}, barrier
+			);
+
+			if (1 < mipWidth) {
+				mipWidth /= 2;
+			}
+			if (1 < mipHeight) {
+				mipHeight /= 2;
+			}
+		}
+	}
+
 	// finds a candidate format that supports the required features
 	// if tiling is eLinear, linearTilingFeatures are checked; if tiling is eOptimal, optimalTilingFeatures are checked
 	vk::Format findSupportedFormat(
@@ -1612,9 +1705,10 @@ class HelloTriangleApplication {
 		    // calculated by clamp(TRUE_LOD + mipLodBias, minLod, maxLod)
 		    .mipLodBias = 0.0f,
 
-		    .maxAnisotropy = properties.limits.maxSamplerAnisotropy,
-		    .compareEnable = vk::False,
-		    .compareOp     = vk::CompareOp::eAlways,
+		    .anisotropyEnable = vk::True,
+		    .maxAnisotropy    = properties.limits.maxSamplerAnisotropy,
+		    .compareEnable    = vk::False,
+		    .compareOp        = vk::CompareOp::eAlways,
 
 		    .minLod = 0.0f,
 		    .maxLod = 0.0f,
@@ -1631,6 +1725,7 @@ class HelloTriangleApplication {
 		std::tie(depthImage, depthImageMemory) = createImage(
 		    swapChainExtent.width,
 		    swapChainExtent.height,
+		    1,
 		    depthFormat,
 		    vk::ImageTiling::eOptimal,
 		    vk::ImageUsageFlagBits::eDepthStencilAttachment,
